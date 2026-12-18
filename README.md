@@ -90,7 +90,7 @@ If you find our work useful, please consider citing:
 ```bibtex
 @misc{rekursivai2026evalarium,
       title={Evalarium - Evals, benchmarks, and skills for research agents.},
-      author={Joshua V. Dillon},
+      author={rekursiv.ai Community},
       year={2026},
       howpublished={Github},
       url={https://github.com/rekursiv-ai/evalarium},
