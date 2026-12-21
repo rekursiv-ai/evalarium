@@ -11,8 +11,5 @@ def __getattr__(name: str) -> Any:
         return getattr(repository, name)
     raise AttributeError(name)
 
-__all__ = [
-    "PackageValidation",
-    "validate_configgle_factories",
-    "validate_repository",
-]
+
+__all__ = ["PackageValidation", "validate_configgle_factories", "validate_repository"]

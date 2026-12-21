@@ -17,8 +17,8 @@ from evalarium.benchmarks.core.definitions.benchmark import (
     PanelDefinition,
 )
 from evalarium.benchmarks.core.execution.contracts import (
-    BenchmarkEvaluator,
     BenchmarkCaseProvider,
+    BenchmarkEvaluator,
     BenchmarkExecutionResult,
     BenchmarkExecutor,
     CaseEvaluationResult,
@@ -72,7 +72,7 @@ def run_benchmark(
         executor = executors.get(panel.identity) or executors.get(panel.name)
         evaluator = evaluators.get(panel.identity) or evaluators.get(panel.name)
         case_provider = case_providers.get(panel.identity) or case_providers.get(
-            panel.name
+            panel.name,
         )
         cases = (
             tuple(case_provider.cases(panel=panel, runtime=runtime))
@@ -88,8 +88,7 @@ def run_benchmark(
                     "evaluate_panel"
                 )
                 results.extend(
-                    _failed_result(definition, panel, case, reason)
-                    for case in cases
+                    _failed_result(definition, panel, case, reason) for case in cases
                 )
                 expected_cases.extend(case.case_id for case in cases)
                 continue
@@ -103,18 +102,16 @@ def run_benchmark(
                 )
                 if not isinstance(execution, BenchmarkExecutionResult):
                     raise TypeError(
-                        "panel batch executor must return BenchmarkExecutionResult"
+                        "panel batch executor must return BenchmarkExecutionResult",
                     )
                 batch_results = tuple(
-                    batch_evaluator(
-                        panel=panel,
-                        cases=cases,
-                        execution=execution,
-                    )
+                    batch_evaluator(panel=panel, cases=cases, execution=execution),
                 )
                 by_case = {result.case_id: result for result in batch_results}
                 if len(by_case) != len(batch_results):
-                    raise ValueError("panel batch evaluator returned duplicate case ids")
+                    raise ValueError(
+                        "panel batch evaluator returned duplicate case ids",
+                    )
                 for case in cases:
                     result = by_case.get(case.case_id)
                     if result is None:
@@ -140,7 +137,7 @@ def run_benchmark(
                         panel,
                         case,
                         "panel executor and evaluator must both be registered",
-                    )
+                    ),
                 )
                 continue
             try:
@@ -173,7 +170,8 @@ def run_benchmark(
 
 
 def _normalize_result(
-    result: CaseEvaluationResult, panel: PanelDefinition
+    result: CaseEvaluationResult,
+    panel: PanelDefinition,
 ) -> CaseEvaluationResult:
     """Apply the qualified panel identity and provenance to adapter output."""
     if result.panel != panel.identity:

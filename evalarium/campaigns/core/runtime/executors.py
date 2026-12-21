@@ -39,8 +39,8 @@ from evalarium.campaigns.core.runtime.results import ExecutionResult
 
 if TYPE_CHECKING:
     from evalarium.campaigns.core.config.campaign import Campaign
-    from evalarium.evals.core import Evaluation, ExecutionPlan
     from evalarium.campaigns.core.config.runtime import TrackinizerTarget
+    from evalarium.evals.core import Evaluation, ExecutionPlan
 
 
 def build_trackinizer_lifecycle(
@@ -106,7 +106,8 @@ def _declared_input_contract(campaign: Campaign | None) -> str:
         if isinstance(entries, (list, tuple)) or hasattr(entries, "__iter__"):
             for value in entries:
                 if isinstance(value, Mapping) and isinstance(
-                    value.get("acquisition"), str
+                    value.get("acquisition"),
+                    str,
                 ):
                     candidate = (manifest.parent / value["acquisition"]).resolve()
                     if candidate.is_file():
@@ -199,7 +200,7 @@ def _compose_knowop_system_prompt(
             "retype revisions from memory or invent a second acquisition recipe; "
             "record any acquisition failure before retrying.\n\n"
             "Authoritative campaign input contract:\n"
-            f"{input_contract}\n"
+            f"{input_contract}\n",
         )
     return "".join(parts)
 
@@ -253,10 +254,7 @@ class PriMLNativeExecutor:
             timeout = eval_run.budget.bounded_duration(self.timeout_seconds)
             if timeout is None:
                 timeout = 300.0
-            environment = {
-                **resolved_plan.launcher_env,
-                **eval_run.runtime.values,
-            }
+            environment = {**resolved_plan.launcher_env, **eval_run.runtime.values}
             artifacts = run_native(
                 NativeRunOptions(
                     experiment=experiment,
@@ -265,7 +263,7 @@ class PriMLNativeExecutor:
                     timeout_seconds=timeout,
                     environment=environment,
                     priml_source=priml_source,
-                )
+                ),
             )
         except Exception as error:  # noqa: BLE001 -- convert native failures into failed ExecutionResult
             return ExecutionResult(
@@ -378,7 +376,8 @@ class KnowOpNativeExecutor:
         validate_knowop_topology(runtime=preflight_runtime, target=target)
 
         placement = preflight_values.get(
-            "knowop_placement", "host" if host else "current"
+            "knowop_placement",
+            "host" if host else "current",
         )
         if placement not in {"current", "host"}:
             raise ValueError("KnowOp placement must be 'current' or 'host'")
@@ -390,7 +389,7 @@ class KnowOpNativeExecutor:
             if knowop_cfg.manage_host:
                 if not host or not profile:
                     raise ValueError(  # noqa: TRY301 -- fail early before launching KnowOp
-                        "managed KnowOp host requires knowop_host and knowop_profile"
+                        "managed KnowOp host requires knowop_host and knowop_profile",
                     )
                 host_environment = dict(environment)
                 if target is not None:
@@ -409,7 +408,7 @@ class KnowOpNativeExecutor:
                 knowop_runtime = eval_run.runtime.native_runtimes.get("knowop")
                 if knowop_runtime is None:
                     raise RuntimeError(  # noqa: TRY301 -- fail early before launching KnowOp
-                        "native session environment requires a pinned KnowOp runtime"
+                        "native session environment requires a pinned KnowOp runtime",
                     )
                 require_capabilities(
                     knowop_runtime.config.capabilities,
@@ -419,7 +418,7 @@ class KnowOpNativeExecutor:
 
             native_time_limit = resolved_plan.timeout_seconds
             wait_timeout = eval_run.budget.bounded_duration(
-                values.get("timeout_seconds")
+                values.get("timeout_seconds"),
             )
             if wait_timeout is None and native_time_limit is not None:
                 wait_timeout = native_time_limit + knowop_cfg.shutdown_grace_seconds
@@ -475,7 +474,7 @@ class KnowOpNativeExecutor:
                     timeout_seconds=wait_timeout,
                     wait=wait,
                     log_path=resolved_plan.output_dir / "knowop.log",
-                )
+                ),
             )
         except Exception as error:  # noqa: BLE001 -- convert native failures into failed ExecutionResult
             return ExecutionResult(
@@ -515,8 +514,4 @@ class KnowOpNativeExecutor:
         )
 
 
-__all__ = [
-    "KnowOpNativeExecutor",
-    "PriMLNativeExecutor",
-    "build_trackinizer_lifecycle",
-]
+__all__ = ["KnowOpNativeExecutor", "PriMLNativeExecutor", "build_trackinizer_lifecycle"]

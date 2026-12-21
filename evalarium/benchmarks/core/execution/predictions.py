@@ -54,7 +54,7 @@ def write_raw_predictions(
     path = Path(destination)
     if path.exists():
         raise FileExistsError(
-            f"raw predictions file already exists (immutable write-once): {path}"
+            f"raw predictions file already exists (immutable write-once): {path}",
         )
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
@@ -119,13 +119,13 @@ def rescore_predictions(
                 resource_usage=result.resource_usage,
                 provenance=merged_provenance,
                 failure_reason=result.failure_reason,
-            )
+            ),
         )
     if output_path is not None:
         dest = Path(output_path)
         if dest.exists():
             raise FileExistsError(
-                f"scored output already exists (versioned write-once): {dest}"
+                f"scored output already exists (versioned write-once): {dest}",
             )
         dest.parent.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -136,7 +136,8 @@ def rescore_predictions(
             "results": [item.as_dict() for item in results],
         }
         dest.write_text(
-            json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            json.dumps(payload, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
         )
     return tuple(results)
 

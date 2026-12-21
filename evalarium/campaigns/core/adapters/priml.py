@@ -67,10 +67,7 @@ class NativeRunArtifacts:
     checkpoints: Path | None = None
 
 
-def build_native_command(
-    python: Path,
-    experiment: NativeExperimentRef,
-) -> list[str]:
+def build_native_command(python: Path, experiment: NativeExperimentRef) -> list[str]:
     """Build PriML's public launcher command without executing it.
 
     Rekursiv needs this bridge because its treatment overrides are already
@@ -103,7 +100,7 @@ def validate_native_factory(
             filter(
                 None,
                 (str(source.expanduser().resolve()), environment.get("PYTHONPATH", "")),
-            )
+            ),
         )
     module, _, attribute = experiment.factory.name.partition(":")
     code = (
@@ -127,5 +124,5 @@ def validate_native_factory(
             else str(error)
         )
         raise RuntimeError(
-            f"PriML factory {experiment.factory.name!r} is not importable: {detail}"
+            f"PriML factory {experiment.factory.name!r} is not importable: {detail}",
         ) from error

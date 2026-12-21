@@ -25,7 +25,8 @@ def validate_knowop_topology(*, runtime: object, target: object | None) -> None:
     """
     values = runtime.values
     placement = values.get(
-        "knowop_placement", "host" if values.get("knowop_host") else "current"
+        "knowop_placement",
+        "host" if values.get("knowop_host") else "current",
     )
     if placement not in {"current", "host"}:
         raise DeploymentPreflightError("KnowOp placement must be 'current' or 'host'")
@@ -35,13 +36,13 @@ def validate_knowop_topology(*, runtime: object, target: object | None) -> None:
     host = values.get("knowop_host")
     if not host:
         raise DeploymentPreflightError(
-            "KnowOp host placement requires an explicit host name"
+            "KnowOp host placement requires an explicit host name",
         )
 
     if not values.get("knowop_remote_cwd"):
         raise DeploymentPreflightError(
             "remote KnowOp execution requires an explicit host-side cwd; "
-            "stage the campaign on the host and set knowop_remote_cwd"
+            "stage the campaign on the host and set knowop_remote_cwd",
         )
 
     endpoint_url = getattr(target, "endpoint_url", None)
@@ -55,7 +56,7 @@ def validate_knowop_topology(*, runtime: object, target: object | None) -> None:
             raise DeploymentPreflightError(
                 "remote KnowOp execution cannot reach the Trackinizer loopback URL "
                 f"{url!r}; declare network_scope=loopback for a co-located target "
-                "or provide a routable URL"
+                "or provide a routable URL",
             )
 
     session_environment = getattr(runtime, "session_environment", {})
@@ -69,7 +70,7 @@ def validate_knowop_topology(*, runtime: object, target: object | None) -> None:
             "remote KnowOp session contains local-only paths: "
             + ", ".join(local_paths)
             + "; declare filesystem_scope=shared only when the selected host "
-            "really shares this filesystem"
+            "really shares this filesystem",
         )
 
 

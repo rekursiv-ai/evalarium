@@ -25,7 +25,7 @@ import time
 
 
 _SESSION_ID = re.compile(
-    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b"
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b",
 )
 
 NATIVE_SESSION_ENVIRONMENT_CAPABILITY = "knowop.process_environment.v1"
@@ -117,7 +117,7 @@ class KnowOpHostConnection:
             if process.poll() is not None:
                 handle.close()
                 raise KnowOpDeploymentError(
-                    f"KnowOp host connection exited; see {log_path}"
+                    f"KnowOp host connection exited; see {log_path}",
                 )
             status = subprocess.run(  # noqa: S603 -- validated KnowOp CLI
                 [str(knowop), "--profile", profile, "status"],
@@ -139,7 +139,7 @@ class KnowOpHostConnection:
         process.wait(timeout=10)
         handle.close()
         raise KnowOpDeploymentError(
-            f"KnowOp host {host!r} did not become online; see {log_path}"
+            f"KnowOp host {host!r} did not become online; see {log_path}",
         )
 
     def stop(self) -> None:
@@ -275,7 +275,7 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
             )
         except subprocess.TimeoutExpired as error:
             raise KnowOpExecutionTimeout(
-                f"KnowOp launch exceeded {spec.timeout_seconds}s before returning a session"
+                f"KnowOp launch exceeded {spec.timeout_seconds}s before returning a session",
             ) from error
         output = completed.stdout + completed.stderr
         # A KnowOp request can fail before a session is created when the
@@ -285,7 +285,7 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
         if completed.returncode == 0 or next(_SESSION_ID.finditer(output), None):
             break
         if attempt + 1 >= spec.launch_attempts or not _is_transient_transport_error(
-            output
+            output,
         ):
             break
         if spec.launch_retry_delay_seconds:
@@ -299,18 +299,20 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
                 "KnowOp server rejected native session environment forwarding. "
                 "Upgrade the selected KnowOp server to the ProcessSpec.environment "
                 "revision, or declare prompt mode and provision the host connection "
-                "with the campaign environment before launching."
+                "with the campaign environment before launching.",
             )
     session_id = next((match.group(0) for match in _SESSION_ID.finditer(output)), None)
     if completed.returncode:
         raise subprocess.CalledProcessError(
-            completed.returncode, command, output=output
+            completed.returncode,
+            command,
+            output=output,
         )
     send_output = ""
     if spec.initial_prompt:
         if session_id is None:
             raise RuntimeError(
-                "KnowOp did not return a session id for initial prompt delivery"
+                "KnowOp did not return a session id for initial prompt delivery",
             )
         if not spec.profile:
             raise ValueError("KnowOp profile is required for initial prompt delivery")
@@ -388,7 +390,8 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
             )
             stop_output = stopped.stdout + stopped.stderr
             log_path.write_text(
-                output + send_output + f"\n{stop_output}", encoding="utf-8"
+                output + send_output + f"\n{stop_output}",
+                encoding="utf-8",
             )
             raise KnowOpExecutionTimeout(
                 f"KnowOp session {session_id} exceeded {spec.timeout_seconds}s and was stopped",
@@ -478,21 +481,24 @@ def validate_knowop_connection(spec: KnowOpRunSpec) -> None:
     output = result.stdout + result.stderr
     if result.returncode:
         raise KnowOpDeploymentError(
-            f"KnowOp status failed before session launch: {output.strip()}"
+            f"KnowOp status failed before session launch: {output.strip()}",
         )
     if spec.host:
         marker = re.compile(
-            rf"^host:\s+{re.escape(spec.host)}\s+online(?:,|\s|$)", re.MULTILINE
+            rf"^host:\s+{re.escape(spec.host)}\s+online(?:,|\s|$)",
+            re.MULTILINE,
         )
         if not marker.search(output):
             raise KnowOpDeploymentError(
-                f"KnowOp host {spec.host!r} is not online; connect the approved host first"
+                f"KnowOp host {spec.host!r} is not online; connect the approved host first",
             )
     elif not re.search(
-        r"^host:\s+\S+\s+online.*\(this computer\)", output, re.MULTILINE
+        r"^host:\s+\S+\s+online.*\(this computer\)",
+        output,
+        re.MULTILINE,
     ):
         raise KnowOpDeploymentError(
-            "KnowOp has no online current host; connect the approved computer first"
+            "KnowOp has no online current host; connect the approved computer first",
         )
 
 

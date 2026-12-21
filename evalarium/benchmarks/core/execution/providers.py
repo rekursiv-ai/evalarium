@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+import json
 
 from configgle import Fig
 from treekle import from_plain
 
 from evalarium.benchmarks.core.definitions import load_case_manifest
-from evalarium.benchmarks.core.definitions.benchmark import BenchmarkCase, PanelDefinition
+from evalarium.benchmarks.core.definitions.benchmark import (
+    BenchmarkCase,
+    PanelDefinition,
+)
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 
 class ManifestCaseProvider:
@@ -52,7 +59,7 @@ class ManifestCaseProvider:
             return panel.cases
         if panel.manifest_path is None:
             raise ValueError(
-                f"panel {panel.identity} declares case manifests without a manifest path"
+                f"panel {panel.identity} declares case manifests without a manifest path",
             )
 
         result: list[BenchmarkCase] = []
@@ -78,7 +85,7 @@ class ManifestCaseProvider:
                 if len(ids) != source.expected_count:
                     raise ValueError(
                         f"case source {source.path} for {panel.identity} declares "
-                        f"{source.expected_count} cases but materialized {len(ids)}"
+                        f"{source.expected_count} cases but materialized {len(ids)}",
                     )
                 for case_id in ids:
                     result.append(
@@ -94,7 +101,7 @@ class ManifestCaseProvider:
                                 "source_metadata": dict(source.metadata),
                             },
                             provenance_refs=tuple(source.provenance_refs),
-                        )
+                        ),
                     )
                     if self.max_cases is not None and len(result) >= self.max_cases:
                         return tuple(result)
@@ -139,7 +146,7 @@ class ManifestCaseProvider:
                 return candidate
         raise FileNotFoundError(
             f"case source {source!r} for {manifest_path} not found; "
-            "implicit acquisition is disabled"
+            "implicit acquisition is disabled",
         )
 
     @staticmethod
@@ -194,7 +201,11 @@ class ManifestCaseProvider:
 
     @staticmethod
     def _plain_record(value: Any) -> Any:
-        return from_plain(value, dict if isinstance(value, dict) else list, allow_imports=False)
+        return from_plain(
+            value,
+            dict if isinstance(value, dict) else list,
+            allow_imports=False,
+        )
 
 
 def _parse_selector(selector: str | None) -> dict[str, str]:
@@ -223,7 +234,9 @@ def _matches(record: Mapping[str, Any], filters: Mapping[str, str]) -> bool:
 
 
 def _matches_prefixes(record: Mapping[str, Any], filters: Mapping[str, str]) -> bool:
-    return all(str(record.get(key, "")).startswith(value) for key, value in filters.items())
+    return all(
+        str(record.get(key, "")).startswith(value) for key, value in filters.items()
+    )
 
 
 __all__ = ["ManifestCaseProvider"]

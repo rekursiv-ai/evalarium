@@ -14,7 +14,8 @@ if TYPE_CHECKING:
 
 
 def test_initialize_uses_native_environment_command_and_records_json(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     calls = []
 
@@ -173,7 +174,8 @@ def test_target_trax_invocation_pins_token_file_without_exposing_token(
 
 
 def test_target_readiness_probe_uses_the_declared_native_profile(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     executable = tmp_path / "trackinizer"
     executable.write_text("#!/bin/sh\n")
@@ -245,7 +247,8 @@ def test_isolated_datadir_is_unique_to_each_evidence_directory(tmp_path: Path) -
 
 
 def test_lifecycle_adapter_delegates_native_phases(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     target = _make_target(
         command=("trackinizer",),
@@ -293,7 +296,8 @@ def test_lifecycle_adapter_delegates_native_phases(
 
 
 def test_restore_starts_server_only_after_native_restore(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     target = _make_target(
         command=("trackinizer",),

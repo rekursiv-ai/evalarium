@@ -8,8 +8,8 @@ from evalarium.benchmarks.core.execution import (
     BenchmarkExecutionResult,
     CaseEvaluationResult,
 )
-from evalarium.campaigns.core.evidence.receipts import RunReceipt
 from evalarium.campaigns.core.config import Campaign
+from evalarium.campaigns.core.evidence.receipts import RunReceipt
 from evalarium.evals.core import (
     BenchmarkRunExecutor,
     CampaignBenchmarkPipelineExecutor,
@@ -254,9 +254,7 @@ def test_treatment_overrides_resolve_through_configgle_and_are_hashed() -> None:
     assert value.treatment.overrides == ("runtime.sagent.model=candidate-model",)
     assert value.base_config_sha256 != value.resolved_config_sha256
     plan = value.prepare_plan(run_id="overlay-1")
-    assert plan.treatment_overrides == (
-        "runtime.sagent.model=candidate-model",
-    )
+    assert plan.treatment_overrides == ("runtime.sagent.model=candidate-model",)
     assert plan.base_config_sha256 != plan.resolved_config_sha256
 
 
@@ -281,16 +279,13 @@ def test_protocol_runner_resolves_and_runs_each_treatment() -> None:
 
     receipts = EvaluationProtocolRunner.run(cfg, run_id_prefix="protocol-1")
 
-    assert tuple(receipt.treatment for receipt in receipts) == (
-        "baseline",
-        "candidate",
-    )
+    assert tuple(receipt.treatment for receipt in receipts) == ("baseline", "candidate")
     assert tuple(receipt.run_id for receipt in receipts) == (
         "protocol-1-baseline",
         "protocol-1-candidate",
     )
     assert receipts[1].provenance["treatment_overrides"] == [
-        "runtime.sagent.model=candidate-model"
+        "runtime.sagent.model=candidate-model",
     ]
     assert (
         receipts[0].provenance["resolved_config_sha256"]
@@ -341,15 +336,10 @@ def test_eval_runs_treekle_benchmark_through_configgle_executor(tmp_path: Path) 
                         "name": "panel",
                         "category": "example",
                         "objective": "Measure one example panel.",
-                        "cases": [
-                            {
-                                "case_id": "case-1",
-                                "split": "development",
-                            }
-                        ],
-                    }
+                        "cases": [{"case_id": "case-1", "split": "development"}],
+                    },
                 ],
-            }
+            },
         ),
         encoding="utf-8",
     )
@@ -357,9 +347,7 @@ def test_eval_runs_treekle_benchmark_through_configgle_executor(tmp_path: Path) 
     benchmark = EvalComponent.Config()
     benchmark.kind = "benchmark"
     benchmark.name = "example"
-    benchmark.factory = (
-        "evalarium.evals.core.config.evaluation_test.example_benchmark"
-    )
+    benchmark.factory = "evalarium.evals.core.config.evaluation_test.example_benchmark"
     benchmark.manifest = manifest
 
     executor = BenchmarkRunExecutor.Config()
@@ -399,9 +387,9 @@ def test_eval_runs_multiple_named_benchmarks(tmp_path: Path) -> None:
                             "category": name,
                             "objective": f"Measure {name}.",
                             "cases": [{"case_id": f"{name}-1"}],
-                        }
+                        },
                     ],
-                }
+                },
             ),
             encoding="utf-8",
         )
@@ -460,9 +448,9 @@ def test_eval_pipeline_passes_campaign_result_to_benchmark(tmp_path: Path) -> No
                         "category": "example",
                         "objective": "Measure one example panel.",
                         "cases": [{"case_id": "case-1"}],
-                    }
+                    },
                 ],
-            }
+            },
         ),
         encoding="utf-8",
     )
@@ -480,7 +468,7 @@ def test_eval_pipeline_passes_campaign_result_to_benchmark(tmp_path: Path) -> No
 
     benchmark_executor = BenchmarkRunExecutor.Config()
     benchmark_executor.executors = {
-        "example/panel": CandidateCheckingPanelExecutor.Config()
+        "example/panel": CandidateCheckingPanelExecutor.Config(),
     }
     benchmark_executor.evaluators = {"example/panel": FakePanelEvaluator.Config()}
 
@@ -607,4 +595,3 @@ def test_eval_core_comparison_preserves_resolved_config_hashes() -> None:
 
     assert report.winner == "candidate"
     assert report.config_hashes == (("baseline", "hash-b"), ("candidate", "hash-c"))
-

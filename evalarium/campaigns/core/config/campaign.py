@@ -8,6 +8,7 @@ from pathlib import Path
 
 from configgle import Fig, Makeable
 
+
 class Campaign:
     """Reusable autonomous research campaign definition."""
 
@@ -50,7 +51,7 @@ class Campaign:
             raise ValueError("campaign name and description must not be empty")
         if not config.substrate_owner.strip() or not config.substrate_factory.strip():
             raise ValueError(
-                "campaign substrate_owner and substrate_factory must not be empty"
+                "campaign substrate_owner and substrate_factory must not be empty",
             )
         self.config = config
         self.name = config.name

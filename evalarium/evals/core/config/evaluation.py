@@ -14,10 +14,7 @@ import uuid
 from configgle import Fig, Makeable, apply_overrides
 from treekle import to_plain
 
-from evalarium.campaigns.core.config.campaign import (
-    Campaign,
-    PromptProfile,
-)
+from evalarium.campaigns.core.config.campaign import Campaign, PromptProfile
 from evalarium.campaigns.core.config.runtime import (
     ExecutionBudget,
     RuntimeBinding,
@@ -26,13 +23,13 @@ from evalarium.campaigns.core.config.runtime import (
 from evalarium.campaigns.core.evidence.receipts import RunReceipt
 from evalarium.campaigns.core.evidence.revisions import sha256
 from evalarium.campaigns.core.runtime.results import ExecutionResult
-from evalarium.evals.core.evidence import CandidateManifest
 from evalarium.evals.core.config.treatments import TreatmentSpec
+from evalarium.evals.core.evidence import CandidateManifest
 
 
 PRE_RUN_LIFECYCLE_PHASES = frozenset({"preflight", "prepare", "restore"})
 POST_RUN_LIFECYCLE_PHASES = frozenset(
-    {"inspect", "collect_artifacts", "teardown", "cleanup", "close"}
+    {"inspect", "collect_artifacts", "teardown", "cleanup", "close"},
 )
 
 
@@ -78,7 +75,11 @@ class CollectorProtocol(Protocol):
     """Injectable result collector invoked after execution."""
 
     def collect(
-        self, eval_run: Evaluation, *, execution: ExecutionResult, run_id: str
+        self,
+        eval_run: Evaluation,
+        *,
+        execution: ExecutionResult,
+        run_id: str,
     ) -> ExecutionResult:
         """Collect metrics/artifacts for ``execution`` into a normalized result."""
         ...
@@ -124,7 +125,11 @@ class PassthroughCollector:
         self.config = config
 
     def collect(
-        self, eval_run: Evaluation, *, execution: ExecutionResult, run_id: str
+        self,
+        eval_run: Evaluation,
+        *,
+        execution: ExecutionResult,
+        run_id: str,
     ) -> ExecutionResult:
         """Return ``execution`` unchanged."""
         del eval_run, run_id
@@ -153,7 +158,7 @@ class CampaignBenchmarkPipelineExecutor:
     def __init__(self, config: Config) -> None:
         if config.campaign is None or config.benchmark is None:
             raise ValueError(
-                "campaign-benchmark pipeline requires campaign and benchmark executors"
+                "campaign-benchmark pipeline requires campaign and benchmark executors",
             )
         self.campaign = config.campaign.make()
         self.benchmark = config.benchmark.make()
@@ -176,10 +181,14 @@ class CampaignBenchmarkPipelineExecutor:
             if "unexpected keyword argument 'plan'" not in str(error):
                 raise
             result = execute(eval_run, run_id=run_id)
-        return result if isinstance(result, ExecutionResult) else ExecutionResult(
-            status="failed",
-            failure_reason="pipeline stage must return ExecutionResult",
-            run_id=run_id,
+        return (
+            result
+            if isinstance(result, ExecutionResult)
+            else ExecutionResult(
+                status="failed",
+                failure_reason="pipeline stage must return ExecutionResult",
+                run_id=run_id,
+            )
         )
 
     def execute(
@@ -192,7 +201,10 @@ class CampaignBenchmarkPipelineExecutor:
         """Run campaign first, then benchmark against its candidate context."""
         resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
         campaign_result = self._invoke(
-            self.campaign, eval_run, run_id=run_id, plan=resolved_plan
+            self.campaign,
+            eval_run,
+            run_id=run_id,
+            plan=resolved_plan,
         )
         if (
             campaign_result.status not in {"complete", "dry_run"}
@@ -221,14 +233,14 @@ class CampaignBenchmarkPipelineExecutor:
 
         candidate_manifest = CandidateManifest.from_execution(
             evaluation_id=eval_run.name,
-            campaign=eval_run.campaign.name if eval_run.campaign is not None else eval_run.name,
+            campaign=eval_run.campaign.name
+            if eval_run.campaign is not None
+            else eval_run.name,
             run_id=campaign_result.run_id or run_id,
             execution=campaign_result,
         )
         candidate = {"candidate_manifest": candidate_manifest.as_dict()}
-        execute_with_candidate = getattr(
-            self.benchmark, "execute_with_candidate", None
-        )
+        execute_with_candidate = getattr(self.benchmark, "execute_with_candidate", None)
         if callable(execute_with_candidate):
             benchmark_result = execute_with_candidate(
                 eval_run,
@@ -238,7 +250,10 @@ class CampaignBenchmarkPipelineExecutor:
             )
         else:
             benchmark_result = self._invoke(
-                self.benchmark, eval_run, run_id=run_id, plan=resolved_plan
+                self.benchmark,
+                eval_run,
+                run_id=run_id,
+                plan=resolved_plan,
             )
 
         return ExecutionResult(
@@ -340,7 +355,7 @@ class EvalComponent:
                     raise ValueError(
                         "eval component factory must use module.attribute syntax "
                         "(legacy module:attribute is accepted): "
-                        f"{self.factory!r}"
+                        f"{self.factory!r}",
                     )
             return super().finalize()
 
@@ -374,12 +389,12 @@ class Evaluation:
         """Optional holistic benchmark composed by this eval."""
 
         benchmarks: MutableMapping[str, Makeable[EvalComponent]] = field(
-            default_factory=dict
+            default_factory=dict,
         )
         """Named benchmark components composed by this eval."""
 
         components: MutableMapping[str, Makeable[EvalComponent]] = field(
-            default_factory=dict
+            default_factory=dict,
         )
         """Additional reusable components composed by this eval."""
 
@@ -390,7 +405,7 @@ class Evaluation:
         """Treatment arm executed by this invocation."""
 
         treatments: MutableSequence[Makeable[TreatmentSpec]] = field(
-            default_factory=list
+            default_factory=list,
         )
         """All treatment arms declared by the evaluation protocol."""
 
@@ -398,17 +413,17 @@ class Evaluation:
         """Optional declared treatment name selected for this invocation."""
 
         budget: Makeable[ExecutionBudget] = field(
-            default_factory=ExecutionBudget.Config
+            default_factory=ExecutionBudget.Config,
         )
         """Wall-clock and cost limits enforced on this run."""
 
         executor: Makeable[ExecutorProtocol] = field(
-            default_factory=NoOpExecutor.Config
+            default_factory=NoOpExecutor.Config,
         )
         """Injectable native or fake execution backend."""
 
         collector: Makeable[CollectorProtocol] = field(
-            default_factory=PassthroughCollector.Config
+            default_factory=PassthroughCollector.Config,
         )
         """Injectable collector normalizing metrics into the receipt."""
 
@@ -482,7 +497,7 @@ class Evaluation:
             and not self.components
         ):
             raise ValueError(
-                "eval must compose at least one campaign, benchmark, or component"
+                "eval must compose at least one campaign, benchmark, or component",
             )
         declared_treatments = tuple(item.make() for item in config.treatments)
         declared_names = {treatment.name for treatment in declared_treatments}
@@ -490,15 +505,13 @@ class Evaluation:
             raise ValueError("evaluation treatment names must be unique")
         raw_selected = config.treatment
         selected = (
-            raw_selected.make()
-            if getattr(raw_selected, "name", "").strip()
-            else None
+            raw_selected.make() if getattr(raw_selected, "name", "").strip() else None
         )
         if declared_treatments:
             if config.selected_treatment is not None:
                 if config.selected_treatment not in declared_names:
                     raise ValueError(
-                        f"selected treatment {config.selected_treatment!r} is not declared"
+                        f"selected treatment {config.selected_treatment!r} is not declared",
                     )
                 selected = next(
                     item
@@ -508,7 +521,7 @@ class Evaluation:
             elif selected is not None:
                 if selected.name not in declared_names:
                     raise ValueError(
-                        f"invocation treatment {selected.name!r} is not declared"
+                        f"invocation treatment {selected.name!r} is not declared",
                     )
             else:
                 selected = declared_treatments[0]
@@ -538,7 +551,7 @@ class Evaluation:
         ):
             raise ValueError(
                 f"treatment {self.treatment.name!r} selects unknown target "
-                f"{self.treatment.target_name!r}"
+                f"{self.treatment.target_name!r}",
             )
 
     @staticmethod
@@ -546,7 +559,10 @@ class Evaluation:
         """Hash a JSON-safe Treekle representation of a Configgle config."""
         plain = to_plain(config, dialect="json")
         encoded = json.dumps(
-            plain, sort_keys=True, separators=(",", ":"), default=str
+            plain,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
         ).encode("utf-8")
         return hashlib.sha256(encoded).hexdigest()
 
@@ -664,7 +680,7 @@ class Evaluation:
         except ValueError:
             launcher_env = dict(self.runtime.config.launcher_environment)
         timeout_seconds = self.budget.bounded_duration(
-            self.runtime.values.get("time_limit")
+            self.runtime.values.get("time_limit"),
         )
         base_plan = ExecutionPlan(
             eval_run=self,
@@ -690,7 +706,7 @@ class Evaluation:
             if integration.session_env_builder is not None:
                 extra = integration.session_env_builder(base_plan)
                 merged_session_env.update(
-                    {str(key): str(value) for key, value in extra.items()}
+                    {str(key): str(value) for key, value in extra.items()},
                 )
         if merged_session_env == session_env:
             return base_plan
@@ -776,7 +792,9 @@ class Evaluation:
                         hook()
 
         collected = self.collector.collect(
-            self, execution=execution, run_id=resolved_run_id
+            self,
+            execution=execution,
+            run_id=resolved_run_id,
         )
         receipt = collected.to_receipt(
             campaign_id=self.campaign.name if self.campaign is not None else self.name,
@@ -846,7 +864,7 @@ class EvaluationProtocolRunner:
             result = {}
             for index, child in enumerate(value):
                 result.update(
-                    EvaluationProtocolRunner._plain_paths(child, f"{prefix}.{index}")
+                    EvaluationProtocolRunner._plain_paths(child, f"{prefix}.{index}"),
                 )
             return result
         return {prefix: value}
@@ -854,9 +872,13 @@ class EvaluationProtocolRunner:
     @staticmethod
     def _allowed_difference(path: str, overrides: tuple[str, ...]) -> bool:
         override_paths = tuple(override.split("=", 1)[0] for override in overrides)
-        return path == "selected_treatment" or path.startswith("effective_treatment.") or any(
-            path == override or path.startswith(f"{override}.")
-            for override in override_paths
+        return (
+            path == "selected_treatment"
+            or path.startswith("effective_treatment.")
+            or any(
+                path == override or path.startswith(f"{override}.")
+                for override in override_paths
+            )
         )
 
     @staticmethod
@@ -893,9 +915,9 @@ class EvaluationProtocolRunner:
                 (
                     treatment.name,
                     EvaluationProtocolRunner._plain_paths(
-                        EvaluationProtocolRunner._effective_snapshot(resolved)
+                        EvaluationProtocolRunner._effective_snapshot(resolved),
                     ),
-                )
+                ),
             )
         reference_name, reference = snapshots[0]
         for treatment_name, snapshot in snapshots[1:]:
@@ -918,8 +940,7 @@ class EvaluationProtocolRunner:
             if undeclared:
                 raise ValueError(
                     "treatments differ outside declared overrides: "
-                    f"{reference_name} vs {treatment_name}: "
-                    + ", ".join(undeclared)
+                    f"{reference_name} vs {treatment_name}: " + ", ".join(undeclared),
                 )
 
     @staticmethod
@@ -941,22 +962,19 @@ class EvaluationProtocolRunner:
         for treatment_name in treatment_names:
             arm = base.finalized()
             arm.selected_treatment = treatment_name
-            receipts.append(
-                arm.make().run(run_id=f"{prefix}-{treatment_name}")
-            )
+            receipts.append(arm.make().run(run_id=f"{prefix}-{treatment_name}"))
         return tuple(receipts)
 
 
 __all__ = [
-    "EvalComponent",
     "POST_RUN_LIFECYCLE_PHASES",
     "PRE_RUN_LIFECYCLE_PHASES",
-    "Evaluation",
     "CollectorProtocol",
+    "EvalComponent",
+    "Evaluation",
+    "EvaluationProtocolRunner",
     "ExecutionPlan",
     "ExecutorProtocol",
-    "EvaluationProtocolRunner",
     "NoOpExecutor",
     "PassthroughCollector",
 ]
-

@@ -22,7 +22,7 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
     """Fail early when a manifest selects the wrong or incomplete checkout."""
     if not target.repository.is_dir():
         raise FileNotFoundError(
-            f"native runtime repository does not exist: {target.repository}"
+            f"native runtime repository does not exist: {target.repository}",
         )
     try:
         head = subprocess.check_output(  # noqa: S603 -- fixed git argv
@@ -44,11 +44,11 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
         ).strip()
     except (OSError, subprocess.CalledProcessError) as error:
         raise RuntimeError(
-            f"could not inspect {target.owner} runtime: {error}"
+            f"could not inspect {target.owner} runtime: {error}",
         ) from error
     if head != target.revision:
         raise RuntimeError(
-            f"{target.owner} revision mismatch: {head} != {target.revision}"
+            f"{target.owner} revision mismatch: {head} != {target.revision}",
         )
     if dirty:
         untracked_paths = tuple(path for path in untracked.splitlines() if path)
@@ -62,33 +62,33 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
         )
         if unexpected:
             raise RuntimeError(
-                f"{target.owner} dirty runtime has untracked files: {', '.join(unexpected)}"
+                f"{target.owner} dirty runtime has untracked files: {', '.join(unexpected)}",
             )
         patch = subprocess.check_output(  # noqa: S603 -- fixed git argv
-            ["git", "-C", str(target.repository), "diff", "--binary", "HEAD"]  # noqa: S607 -- standard git on PATH
+            ["git", "-C", str(target.repository), "diff", "--binary", "HEAD"],  # noqa: S607 -- standard git on PATH
         )
         if patch and not target.allow_dirty:
             raise RuntimeError(
-                f"{target.owner} runtime repository has unapproved changes"
+                f"{target.owner} runtime repository has unapproved changes",
             )
         if patch:
             if not target.approved_dirty_patch_sha256:
                 raise RuntimeError(
-                    f"{target.owner} dirty runtime needs approved_dirty_patch_sha256"
+                    f"{target.owner} dirty runtime needs approved_dirty_patch_sha256",
                 )
             observed = hashlib.sha256(patch).hexdigest()
             if observed != target.approved_dirty_patch_sha256:
                 raise RuntimeError(
                     f"{target.owner} dirty patch mismatch: {observed} != "
-                    f"{target.approved_dirty_patch_sha256}"
+                    f"{target.approved_dirty_patch_sha256}",
                 )
     if target.executable is not None and not target.executable.is_file():
         raise FileNotFoundError(
-            f"{target.owner} executable does not exist: {target.executable}"
+            f"{target.owner} executable does not exist: {target.executable}",
         )
     if target.python is not None and not target.python.is_file():
         raise FileNotFoundError(
-            f"{target.owner} python does not exist: {target.python}"
+            f"{target.owner} python does not exist: {target.python}",
         )
     if not target.imports:
         return
@@ -99,7 +99,7 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
     source = os.pathsep.join(str(path) for path in target.source_paths)
     if source:
         environment["PYTHONPATH"] = os.pathsep.join(
-            filter(None, (source, environment.get("PYTHONPATH", "")))
+            filter(None, (source, environment.get("PYTHONPATH", ""))),
         )
     try:
         subprocess.run(  # noqa: S603 -- validated native interpreter
@@ -121,7 +121,7 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
             else str(error)
         )
         raise RuntimeError(
-            f"{target.owner} runtime capability check failed: {detail}"
+            f"{target.owner} runtime capability check failed: {detail}",
         ) from error
 
 
@@ -132,7 +132,7 @@ def validate_native_runtimes(targets: dict[str, NativeRuntimeTarget]) -> None:
             validate_native_runtime(target)
         except Exception as error:
             raise RuntimeError(
-                f"native runtime {name!r} is invalid: {error}"
+                f"native runtime {name!r} is invalid: {error}",
             ) from error
 
 
@@ -152,7 +152,7 @@ def require_capabilities(
     """Verify that ``declared`` includes every capability in ``required``."""
     if missing:
         raise RuntimeError(
-            f"{owner} runtime is missing required capabilities: {', '.join(missing)}"
+            f"{owner} runtime is missing required capabilities: {', '.join(missing)}",
         )
 
 

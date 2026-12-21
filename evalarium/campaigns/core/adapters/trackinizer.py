@@ -105,7 +105,8 @@ class TrackinizerLifecycleAdapter:
         if self.target.url:
             try:
                 result["server"] = probe_trackinizer_server(
-                    self.target.url, timeout=self.probe_timeout
+                    self.target.url,
+                    timeout=self.probe_timeout,
                 )
             except RuntimeError:
                 if not self.target.start_server:
@@ -118,7 +119,7 @@ class TrackinizerLifecycleAdapter:
         if evidence_dir is None:
             raise ValueError("Trackinizer preparation requires an evidence directory")
         self._active_database_args = self._deployment.database_args_for_run(
-            evidence_dir
+            evidence_dir,
         )
         status = initialize_trackinizer_environment(
             self.target.command,
@@ -171,7 +172,9 @@ class TrackinizerLifecycleAdapter:
         )
 
     def collect_artifacts(
-        self, *, evidence_dir: Path | None = None
+        self,
+        *,
+        evidence_dir: Path | None = None,
     ) -> Mapping[str, Any]:
         """Collect native exports and campaign evidence, then clean up locally."""
         if evidence_dir is None:
@@ -192,7 +195,7 @@ class TrackinizerLifecycleAdapter:
                 path.name: str(path)
                 for path in sorted(evidence_dir.iterdir())
                 if path.is_file()
-            }
+            },
         )
         return artifacts
 
@@ -276,12 +279,9 @@ def inspect_trackinizer_target(
             raise RuntimeError(
                 "Trackinizer authenticated readiness probe found "
                 f"{len(rows)} {target.readiness_kind} rows; expected at least "
-                f"{target.readiness_min_rows}"
+                f"{target.readiness_min_rows}",
             )
-        identity["readiness_probe"] = {
-            "kind": target.readiness_kind,
-            "rows": len(rows),
-        }
+        identity["readiness_probe"] = {"kind": target.readiness_kind, "rows": len(rows)}
     _write_json(evidence_dir / "trackinizer-target.json", identity)
     return identity
 
@@ -303,7 +303,7 @@ def probe_trackinizer_server(url: str, *, timeout: float = 5.0) -> dict[str, Any
             payload = json.loads(response.read().decode("utf-8"))
     except (OSError, URLError, TimeoutError, json.JSONDecodeError) as error:
         raise RuntimeError(
-            f"Trackinizer server is not reachable at {endpoint}: {error}"
+            f"Trackinizer server is not reachable at {endpoint}: {error}",
         ) from error
     if not isinstance(payload, dict):
         raise TypeError("Trackinizer version route returned a non-object JSON value")
@@ -323,7 +323,7 @@ def validate_trackinizer_target(target: TrackinizerTarget) -> None:
         return
     if not target.repository.is_dir():
         raise FileNotFoundError(
-            f"Trackinizer repository does not exist: {target.repository}"
+            f"Trackinizer repository does not exist: {target.repository}",
         )
     try:
         head = subprocess.check_output(  # noqa: S603 -- fixed git argv
@@ -336,11 +336,11 @@ def validate_trackinizer_target(target: TrackinizerTarget) -> None:
         ).strip()
     except (OSError, subprocess.CalledProcessError) as error:
         raise RuntimeError(
-            f"could not inspect Trackinizer repository: {error}"
+            f"could not inspect Trackinizer repository: {error}",
         ) from error
     if head != target.revision:
         raise RuntimeError(
-            f"Trackinizer revision mismatch: {head} != {target.revision}"
+            f"Trackinizer revision mismatch: {head} != {target.revision}",
         )
     if dirty and not target.allow_dirty:
         raise RuntimeError("Trackinizer repository has unapproved changes")
@@ -446,7 +446,7 @@ def export_trackinizer_graph(
     except subprocess.CalledProcessError as error:
         stderr = (error.stderr or "").strip()
         raise RuntimeError(
-            f"Trackinizer export failed: {command!r}; stderr={stderr}"
+            f"Trackinizer export failed: {command!r}; stderr={stderr}",
         ) from error
     destination.write_text(result.stdout, encoding="utf-8")
     return {"final_export": str(destination)}
@@ -476,7 +476,7 @@ def _run_json(
         if stdout:
             details += f"; stdout={stdout}"
         raise RuntimeError(
-            f"Trackinizer command failed with exit code {error.returncode}: {argv}{details}"
+            f"Trackinizer command failed with exit code {error.returncode}: {argv}{details}",
         ) from error
     try:
         payload = json.loads(result.stdout)

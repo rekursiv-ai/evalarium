@@ -30,7 +30,7 @@ def test_knowop_passes_sagent_args_to_native_cli(tmp_path: Path, monkeypatch) ->
             system_prompt="Use the verified campaign instructions.",
             time_limit="480",
             log_path=tmp_path / "knowop.log",
-        )
+        ),
     )
 
     assert seen["command"] == [
@@ -75,7 +75,7 @@ def test_knowop_normalizes_numeric_seconds(tmp_path: Path, monkeypatch) -> None:
             knowop=Path("knowop"),
             time_limit="480.0",
             log_path=tmp_path / "knowop.log",
-        )
+        ),
     )
 
     command = seen["command"]
@@ -83,7 +83,8 @@ def test_knowop_normalizes_numeric_seconds(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_knowop_delivers_initial_prompt_through_native_trax(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
+    monkeypatch,
 ) -> None:
     calls = []
 
@@ -104,7 +105,7 @@ def test_knowop_delivers_initial_prompt_through_native_trax(
             initial_prompt="Begin now.",
             session_name="dp-smoke",
             log_path=tmp_path / "knowop.log",
-        )
+        ),
     )
 
     assert calls[0][0][4:7] == ["--headless", "--name", "dp-smoke"]
@@ -119,7 +120,8 @@ def test_knowop_delivers_initial_prompt_through_native_trax(
 
 
 def test_knowop_waits_with_native_session_reference(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
+    monkeypatch,
 ) -> None:
     calls = []
 
@@ -139,7 +141,7 @@ def test_knowop_waits_with_native_session_reference(
             profile="alpha.knowop.ai",
             wait=True,
             log_path=tmp_path / "knowop.log",
-        )
+        ),
     )
 
     assert calls[1] == [
@@ -153,7 +155,8 @@ def test_knowop_waits_with_native_session_reference(
 
 
 def test_knowop_explains_old_server_rejecting_native_environment(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
+    monkeypatch,
 ) -> None:
     class Completed:
         returncode = 1
@@ -169,12 +172,13 @@ def test_knowop_explains_old_server_rejecting_native_environment(
                 session_environment_mode="native",
                 session_environment={"XDG_CONFIG_HOME": "/tmp/campaign"},
                 log_path=tmp_path / "knowop.log",
-            )
+            ),
         )
 
 
 def test_knowop_preserves_explicit_empty_launcher_environment(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
+    monkeypatch,
 ) -> None:
     seen = {}
 
@@ -193,14 +197,15 @@ def test_knowop_preserves_explicit_empty_launcher_environment(
             knowop=Path("knowop"),
             environment={},
             log_path=tmp_path / "knowop.log",
-        )
+        ),
     )
 
     assert seen["environment"] == {}
 
 
 def test_knowop_retries_only_pre_session_transport_failure(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
+    monkeypatch,
 ) -> None:
     calls = []
 
@@ -227,7 +232,7 @@ def test_knowop_retries_only_pre_session_transport_failure(
             launch_attempts=2,
             launch_retry_delay_seconds=0,
             log_path=tmp_path / "knowop.log",
-        )
+        ),
     )
 
     assert result.session_id == "123e4567-e89b-12d3-a456-426614174000"
@@ -254,13 +259,14 @@ def test_knowop_does_not_retry_application_failure(tmp_path: Path, monkeypatch) 
                 launch_attempts=2,
                 launch_retry_delay_seconds=0,
                 log_path=tmp_path / "knowop.log",
-            )
+            ),
         )
     assert len(calls) == 1
 
 
 def test_knowop_connection_check_rejects_offline_selected_host(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
+    monkeypatch,
 ) -> None:
     class Completed:
         returncode = 0
@@ -276,12 +282,13 @@ def test_knowop_connection_check_rejects_offline_selected_host(
                 host="research-box",
                 check_connection=True,
                 log_path=tmp_path / "knowop.log",
-            )
+            ),
         )
 
 
 def test_knowop_connection_check_accepts_online_selected_host(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
+    monkeypatch,
 ) -> None:
     calls = []
 
@@ -302,7 +309,7 @@ def test_knowop_connection_check_accepts_online_selected_host(
             host="research-box",
             check_connection=True,
             log_path=tmp_path / "knowop.log",
-        )
+        ),
     )
     assert result.session_id == "123e4567-e89b-12d3-a456-426614174000"
     assert calls[0][-1] == "status"
@@ -348,7 +355,7 @@ def test_knowop_stops_session_when_wait_times_out(tmp_path: Path, monkeypatch) -
                 wait=True,
                 timeout_seconds=1,
                 log_path=tmp_path / "knowop.log",
-            )
+            ),
         )
 
     assert raised.value.session_id == "123e4567-e89b-12d3-a456-426614174000"

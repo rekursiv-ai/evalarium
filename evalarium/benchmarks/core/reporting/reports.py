@@ -25,7 +25,8 @@ def write_json(destination: str | Path, value: object) -> None:
     path = Path(destination)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        json.dumps(value, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
     )
 
 
@@ -112,7 +113,7 @@ def build_benchmark_report(
                     for name, values in sorted(metric_values.items())
                 },
                 provenance_refs=panel_provenance.get(panel_name, ()),
-            )
+            ),
         )
     complete = (
         not missing

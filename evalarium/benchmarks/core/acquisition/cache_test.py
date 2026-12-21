@@ -30,9 +30,9 @@ def test_summarize_verifications_counts_statuses(tmp_path: Path) -> None:
         [
             verify_cache_asset(CacheAsset(name="present", path=present)),
             verify_cache_asset(
-                CacheAsset(name="missing", path=tmp_path / "missing.txt")
+                CacheAsset(name="missing", path=tmp_path / "missing.txt"),
             ),
-        ]
+        ],
     )
     assert summary["available"] == 1
     assert summary["missing"] == 1
@@ -51,7 +51,7 @@ def test_load_benchmark_supports_top_level_panel_manifest_ref(tmp_path: Path) ->
                 "schema": "rekursiv.benchmark_panel.v1",
                 "name": "sample",
                 "objective": "Test panel loaded via manifest reference.",
-            }
+            },
         ),
         encoding="utf-8",
     )
@@ -63,7 +63,7 @@ def test_load_benchmark_supports_top_level_panel_manifest_ref(tmp_path: Path) ->
                 "name": "flat-example",
                 "objective": "Test top-level panel manifest references.",
                 "panels": [{"manifest": "panels/sample/panel.json"}],
-            }
+            },
         ),
         encoding="utf-8",
     )

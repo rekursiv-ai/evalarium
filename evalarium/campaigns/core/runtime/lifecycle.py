@@ -38,7 +38,7 @@ def run_target_phases(
         operation = getattr(target, phase, None)
         if not callable(operation):
             raise TypeError(
-                f"runtime target does not provide required lifecycle phase {phase!r}"
+                f"runtime target does not provide required lifecycle phase {phase!r}",
             )
         result = operation(evidence_dir=evidence_dir)
         if result is None:

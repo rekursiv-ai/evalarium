@@ -45,12 +45,8 @@ class FactoryReference(NativeReference):
             or any(not part.isidentifier() for part in attribute.split("."))
         ):
             raise ValueError(
-                f"native factory name must use module:attribute syntax: {self.name!r}"
+                f"native factory name must use module:attribute syntax: {self.name!r}",
             )
 
 
-__all__ = [
-    "FactoryReference",
-    "NativeReference",
-    "RepositoryReference",
-]
+__all__ = ["FactoryReference", "NativeReference", "RepositoryReference"]

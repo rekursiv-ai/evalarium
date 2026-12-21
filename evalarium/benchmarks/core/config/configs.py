@@ -15,9 +15,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from configgle import Fig, Makeable
+
 from evalarium.benchmarks.core.execution.contracts import (
     BenchmarkBatchEvaluator,
     BenchmarkBatchExecutor,
+    BenchmarkCaseProvider,
 )
 
 
@@ -27,7 +29,6 @@ if TYPE_CHECKING:
         PanelDefinition,
     )
     from evalarium.benchmarks.core.execution.contracts import (
-        BenchmarkCaseProvider,
         BenchmarkExecutionResult,
         CaseEvaluationResult,
     )
@@ -209,7 +210,7 @@ class TopicSpec:
         """Plain provenance manifest for the topic's source lineage."""
 
         categories: MutableSequence[Makeable[CategorySpec]] = field(
-            default_factory=list
+            default_factory=list,
         )
         """Capability categories composed by this topic."""
 

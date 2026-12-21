@@ -56,14 +56,17 @@ class LocalTrackinizerDeployment:
             args[index + 1]
         except (ValueError, IndexError) as error:
             raise RuntimeError(
-                "per-run Trackinizer isolation requires --datadir in database_args"
+                "per-run Trackinizer isolation requires --datadir in database_args",
             ) from error
         updated = list(args)
         updated[index + 1] = str((evidence_dir / "trackinizer-data").resolve())
         return tuple(updated)
 
     def ensure_server(
-        self, *, evidence_dir: Path, database_args: tuple[str, ...]
+        self,
+        *,
+        evidence_dir: Path,
+        database_args: tuple[str, ...],
     ) -> None:
         """Reuse or start the selected native server and wait until reachable."""
         if not self.target.url:
@@ -72,7 +75,7 @@ class LocalTrackinizerDeployment:
             self._probe(self.target.url, timeout=self.probe_timeout)
             if self.target.isolate_datadir_per_run:
                 raise RuntimeError(  # noqa: TRY301 -- explicit readiness failure in polling loop
-                    f"Trackinizer endpoint already in use for isolated run: {self.target.url}"
+                    f"Trackinizer endpoint already in use for isolated run: {self.target.url}",
                 )
             return
         except RuntimeError:
@@ -81,13 +84,13 @@ class LocalTrackinizerDeployment:
         parsed = urlsplit(self.target.url)
         if parsed.hostname is None or parsed.port is None:
             raise RuntimeError(
-                "started Trackinizer target requires a URL with host and port"
+                "started Trackinizer target requires a URL with host and port",
             )
         if self.target.auth_mode == "authenticated" and (
             not self.target.service_key_name or not self.target.service_key_dir
         ):
             raise RuntimeError(
-                "authenticated started Trackinizer target requires service_key_name and service_key_dir"
+                "authenticated started Trackinizer target requires service_key_name and service_key_dir",
             )
         environment = dict(self._command_environment())
         if self.target.service_key_name and self.target.service_key_dir:
@@ -95,7 +98,7 @@ class LocalTrackinizerDeployment:
                 f"{self.target.service_key_name}:writer"
             )
             environment["TRACKINIZER_SERVICE_KEY_DIR"] = str(
-                self.target.service_key_dir
+                self.target.service_key_dir,
             )
             self.target.service_key_dir.mkdir(parents=True, exist_ok=True)
         log = evidence_dir / "trackinizer-server.log"
@@ -124,12 +127,12 @@ class LocalTrackinizerDeployment:
             except RuntimeError:
                 if self._server_process.poll() is not None:
                     raise RuntimeError(
-                        f"Trackinizer server exited; see {log}"
+                        f"Trackinizer server exited; see {log}",
                     ) from None
                 time.sleep(0.5)
         self.stop()
         raise RuntimeError(
-            f"Trackinizer server did not become ready at {self.target.url}"
+            f"Trackinizer server did not become ready at {self.target.url}",
         )
 
     def configure_profile(self) -> None:
@@ -138,11 +141,11 @@ class LocalTrackinizerDeployment:
             return
         if not self.target.profile or not self.target.url:
             raise RuntimeError(
-                "authenticated Trackinizer target requires profile and URL"
+                "authenticated Trackinizer target requires profile and URL",
             )
         if not self.target.service_key_name or not self.target.service_key_dir:
             raise RuntimeError(
-                "authenticated Trackinizer target requires a service key"
+                "authenticated Trackinizer target requires a service key",
             )
         key_path = self.target.service_key_dir / self.target.service_key_name
         if not key_path.is_file():

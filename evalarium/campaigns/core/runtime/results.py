@@ -45,7 +45,12 @@ class ExecutionResult:
         )
 
     def to_receipt(
-        self, *, campaign_id: str, evaluation_id: str, treatment: str, run_id: str
+        self,
+        *,
+        campaign_id: str,
+        evaluation_id: str,
+        treatment: str,
+        run_id: str,
     ) -> RunReceipt:
         """Finalize this execution outcome into a standard RunReceipt."""
         provenance = dict(self.provenance)

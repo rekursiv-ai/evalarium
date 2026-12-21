@@ -78,7 +78,7 @@ def run_knowop_gpu_preflight(spec: KnowOpGpuPreflightSpec) -> KnowOpGpuPreflight
             str(spec.minutes),
             "--label",
             spec.label,
-        )
+        ),
     )
     if spec.campaign:
         command.extend(("--campaign", spec.campaign))
@@ -95,12 +95,12 @@ def run_knowop_gpu_preflight(spec: KnowOpGpuPreflightSpec) -> KnowOpGpuPreflight
     output = submitted.stdout + submitted.stderr
     if submitted.returncode:
         raise KnowOpDeploymentError(
-            f"KnowOp GPU preflight submission failed: {output.strip()}"
+            f"KnowOp GPU preflight submission failed: {output.strip()}",
         )
     match = _JOB_ID.search(output)
     if match is None:
         raise KnowOpDeploymentError(
-            f"KnowOp GPU preflight returned no job id: {output.strip()}"
+            f"KnowOp GPU preflight returned no job id: {output.strip()}",
         )
     job_id = int(match.group(1))
 
@@ -108,10 +108,7 @@ def run_knowop_gpu_preflight(spec: KnowOpGpuPreflightSpec) -> KnowOpGpuPreflight
     status_output = ""
     state = "unknown"
     while time.monotonic() < deadline:
-        status = _run_readonly(
-            spec,
-            ("job", "status", str(job_id)),
-        )
+        status = _run_readonly(spec, ("job", "status", str(job_id)))
         status_output = status
         found = _STATE.search(status)
         state = found.group(1).lower() if found else "unknown"
@@ -121,14 +118,14 @@ def run_knowop_gpu_preflight(spec: KnowOpGpuPreflightSpec) -> KnowOpGpuPreflight
     else:
         raise KnowOpDeploymentError(
             f"KnowOp GPU preflight job {job_id} did not reach terminal state: "
-            f"{status_output.strip()}"
+            f"{status_output.strip()}",
         )
 
     logs = _run_readonly(spec, ("job", "logs", str(job_id)))
     if state != "completed":
         raise KnowOpDeploymentError(
             f"KnowOp GPU preflight job {job_id} ended {state}: "
-            f"{status_output.strip()}\n{logs.strip()}"
+            f"{status_output.strip()}\n{logs.strip()}",
         )
     return KnowOpGpuPreflightResult(job_id, state, status_output, logs)
 

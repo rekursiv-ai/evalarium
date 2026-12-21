@@ -93,12 +93,12 @@ class TreatmentSpec:
         """Typed Configgle ``PATH=VALUE`` overlays applied to the eval config."""
 
         factors: MutableSequence[Makeable[TreatmentFactor]] = field(
-            default_factory=list
+            default_factory=list,
         )
         """Domain-owned factors varied by this treatment arm."""
 
         integrations: MutableSequence[Makeable[IntegrationBinding]] = field(
-            default_factory=list
+            default_factory=list,
         )
         """Integrations enabled for this treatment arm."""
 

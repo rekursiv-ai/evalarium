@@ -46,7 +46,7 @@ def verify_input(ref: InputRef) -> str:
     observed = sha256(path)
     if ref.digest and observed != ref.digest:
         raise ValueError(
-            f"input digest mismatch for {ref.name}: {observed} != {ref.digest}"
+            f"input digest mismatch for {ref.name}: {observed} != {ref.digest}",
         )
     return observed
 

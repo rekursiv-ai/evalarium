@@ -60,13 +60,15 @@ class ExecutionBudget:
         def finalize(self) -> Self:
             if isinstance(self.max_duration_seconds, str):
                 self.max_duration_seconds = normalize_duration(
-                    self.max_duration_seconds, "max_duration_seconds"
+                    self.max_duration_seconds,
+                    "max_duration_seconds",
                 )
             return super().finalize()
 
     def __init__(self, config: Config) -> None:
         duration = normalize_duration(
-            config.max_duration_seconds, "max_duration_seconds"
+            config.max_duration_seconds,
+            "max_duration_seconds",
         )
         cost = config.max_cost_usd
         if cost is not None and cost < 0:
@@ -108,7 +110,7 @@ class ExecutionBudget:
         if self.max_duration_seconds is not None and value > self.max_duration_seconds:
             raise ValueError(
                 "requested execution time exceeds eval max_duration_seconds: "
-                f"{value} > {self.max_duration_seconds}"
+                f"{value} > {self.max_duration_seconds}",
             )
         return value
 
@@ -202,11 +204,11 @@ class NativeRuntimeTarget:
         if config.approved_dirty_patch_sha256 is not None:
             if not _SHA256_RE.fullmatch(config.approved_dirty_patch_sha256):
                 raise ValueError(
-                    "approved_dirty_patch_sha256 must be a SHA-256 hex digest"
+                    "approved_dirty_patch_sha256 must be a SHA-256 hex digest",
                 )
             if not config.allow_dirty:
                 raise ValueError(
-                    "approved_dirty_patch_sha256 requires allow_dirty=True"
+                    "approved_dirty_patch_sha256 requires allow_dirty=True",
                 )
         self.config = config
         self.owner = config.owner
@@ -319,15 +321,15 @@ class TrackinizerTarget:
             "no-auth",
         }:
             raise ValueError(
-                "Trackinizer auth_mode must be 'authenticated' or 'no-auth'"
+                "Trackinizer auth_mode must be 'authenticated' or 'no-auth'",
             )
         if any(not item for item in config.trax_command):
             raise ValueError(
-                "Trackinizer trax command must not contain empty arguments"
+                "Trackinizer trax command must not contain empty arguments",
             )
         if any(not item or "=" in item for item in config.trax_environment_unset):
             raise ValueError(
-                "Trackinizer trax environment names must be non-empty names"
+                "Trackinizer trax environment names must be non-empty names",
             )
         if config.readiness_kind is not None and not config.readiness_kind.strip():
             raise ValueError("Trackinizer readiness_kind must not be empty")
@@ -371,19 +373,13 @@ class TrackinizerTarget:
             prefix.append(f"TRACKINIZER_PROFILE={self.profile}")
         if self.service_key_dir is not None and self.service_key_name:
             prefix.append(
-                f"TRACKINIZER_TOKEN_FILE={self.service_key_dir / self.service_key_name}"
+                f"TRACKINIZER_TOKEN_FILE={self.service_key_dir / self.service_key_name}",
             )
         return shlex.join([*prefix, *command])
 
     def identity(self) -> tuple[object, ...]:
         """Return the durable identity used to distinguish graph targets."""
-        return (
-            self.database_args,
-            self.profile,
-            self.url,
-            self.graph,
-            self.auth_mode,
-        )
+        return (self.database_args, self.profile, self.url, self.graph, self.auth_mode)
 
     def endpoint_url(self) -> str | None:
         """Expose the target endpoint URL."""
@@ -422,7 +418,7 @@ class TrackinizerTarget:
             values["TRACKINIZER_PROFILE"] = self.profile
         if self.service_key_dir is not None and self.service_key_name:
             values["TRACKINIZER_TOKEN_FILE"] = str(
-                self.service_key_dir / self.service_key_name
+                self.service_key_dir / self.service_key_name,
             )
         return values
 
@@ -476,7 +472,7 @@ class KnowOpRuntime:
     def __init__(self, config: Config) -> None:
         if config.session_environment_mode not in {"prompt", "native"}:
             raise ValueError(
-                "KnowOp session_environment_mode must be 'prompt' or 'native'"
+                "KnowOp session_environment_mode must be 'prompt' or 'native'",
             )
         if config.shutdown_grace_seconds < 0:
             raise ValueError("shutdown_grace_seconds must not be negative")
@@ -496,12 +492,12 @@ class RuntimeBinding:
         """Default Sagent provider, model, and effort settings."""
 
         targets: MutableMapping[str, Makeable[TrackinizerTarget]] = field(
-            default_factory=dict
+            default_factory=dict,
         )
         """Named Trackinizer targets keyed by logical target name."""
 
         native_runtimes: MutableMapping[str, Makeable[NativeRuntimeTarget]] = field(
-            default_factory=dict
+            default_factory=dict,
         )
         """Pinned native repository checkouts keyed by owner."""
 
@@ -540,7 +536,8 @@ class RuntimeBinding:
         self.values = dict(config.values)
 
     def local_launcher_environment(
-        self, base_env: Mapping[str, str] | None = None
+        self,
+        base_env: Mapping[str, str] | None = None,
     ) -> dict[str, str]:
         """Build the explicit environment passed to local launcher processes."""
         source = os.environ if base_env is None else base_env
@@ -556,7 +553,8 @@ class RuntimeBinding:
         ]
         if missing:
             raise ValueError(
-                "missing required launcher environment variables: " + ", ".join(missing)
+                "missing required launcher environment variables: "
+                + ", ".join(missing),
             )
         return env
 

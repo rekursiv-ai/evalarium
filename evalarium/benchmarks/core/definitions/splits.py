@@ -72,7 +72,7 @@ def allocate_suites[T](
         if cursor + count > len(ordered_units):
             raise ValueError(
                 f"insufficient units for suite {suite_name!r}: requested {count}, "
-                f"available {len(ordered_units) - cursor}"
+                f"available {len(ordered_units) - cursor}",
             )
         allocated[suite_name] = list(ordered_units[cursor : cursor + count])
         cursor += count
@@ -80,13 +80,15 @@ def allocate_suites[T](
 
 
 def ensure_suite_allowed(
-    suite: SuiteDefinition, *, allow_protected: bool = False
+    suite: SuiteDefinition,
+    *,
+    allow_protected: bool = False,
 ) -> None:
     """Block accidental execution of protected validation/holdout suites."""
     if suite.protected and not allow_protected:
         raise PermissionError(
             f"suite {suite.name!r} (tier={suite.tier}) is protected; "
-            "pass allow_protected=True / --allow-protected explicitly to run it"
+            "pass allow_protected=True / --allow-protected explicitly to run it",
         )
 
 

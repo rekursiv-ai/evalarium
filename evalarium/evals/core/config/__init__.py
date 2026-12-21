@@ -1,35 +1,36 @@
 """Typed evaluation protocol configuration."""
 
+from evalarium.evals.core.config.benchmark import BenchmarkRunExecutor
 from evalarium.evals.core.config.evaluation import (
+    CampaignBenchmarkPipelineExecutor,
     CollectorProtocol,
     EvalComponent,
     Evaluation,
+    EvaluationProtocolRunner,
     ExecutionPlan,
     ExecutorProtocol,
-    EvaluationProtocolRunner,
-    CampaignBenchmarkPipelineExecutor,
     NoOpExecutor,
     PassthroughCollector,
 )
-from evalarium.evals.core.config.benchmark import BenchmarkRunExecutor
 from evalarium.evals.core.config.treatments import (
     IntegrationBinding,
     TreatmentFactor,
     TreatmentSpec,
 )
 
+
 __all__ = [
-    "CollectorProtocol",
-    "CampaignBenchmarkPipelineExecutor",
     "BenchmarkRunExecutor",
+    "CampaignBenchmarkPipelineExecutor",
+    "CollectorProtocol",
     "EvalComponent",
     "Evaluation",
+    "EvaluationProtocolRunner",
     "ExecutionPlan",
     "ExecutorProtocol",
-    "EvaluationProtocolRunner",
     "IntegrationBinding",
     "NoOpExecutor",
     "PassthroughCollector",
-    "TreatmentSpec",
     "TreatmentFactor",
+    "TreatmentSpec",
 ]

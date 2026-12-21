@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import math
 
 from treekle import to_plain
 
 from evalarium.campaigns.core.evidence.artifacts import write_json
-from evalarium.campaigns.core.evidence.receipts import RunReceipt
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from pathlib import Path
+
+    from evalarium.campaigns.core.evidence.receipts import RunReceipt
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +34,8 @@ class EvaluationComparison:
         if not self.rows or not self.complete:
             return None
         return (max if self.higher_is_better else min)(
-            self.rows, key=lambda row: row[1]
+            self.rows,
+            key=lambda row: row[1],
         )[0]
 
     def as_dict(self) -> dict[str, object]:
@@ -69,26 +75,32 @@ def build_comparison(
         if receipt.status != "complete" or receipt.treatment is None:
             continue
         value = receipt.metrics.get(definition.primary_metric)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+        ):
             grouped.setdefault(receipt.treatment, []).append(float(value))
     complete = seen == expected if expected else True
     missing_metrics = sorted(expected - set(grouped))
     if require_all_treatments and expected and not complete:
         raise ValueError(
             "evaluation did not produce every declared treatment: "
-            + ", ".join(sorted(expected - seen))
+            + ", ".join(sorted(expected - seen)),
         )
     if require_all_treatments and missing_metrics:
         raise ValueError(
             "evaluation treatments missing primary metric: "
-            + ", ".join(missing_metrics)
+            + ", ".join(missing_metrics),
         )
     if require_all_treatments:
-        inconsistent = sorted(name for name, values in hashes.items() if len(values) > 1)
+        inconsistent = sorted(
+            name for name, values in hashes.items() if len(values) > 1
+        )
         if inconsistent:
             raise ValueError(
                 "treatment has inconsistent resolved config hashes: "
-                + ", ".join(inconsistent)
+                + ", ".join(inconsistent),
             )
     rows = tuple(
         (name, sum(values) / len(values), len(values))

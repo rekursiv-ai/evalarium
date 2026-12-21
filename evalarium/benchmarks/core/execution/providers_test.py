@@ -6,18 +6,20 @@ from evalarium.benchmarks.core.definitions.benchmark import PanelDefinition
 from evalarium.benchmarks.core.execution.providers import ManifestCaseProvider
 
 
-def test_manifest_case_provider_reads_jsonl_without_loading_payloads(tmp_path: Path) -> None:
+def test_manifest_case_provider_reads_jsonl_without_loading_payloads(
+    tmp_path: Path,
+) -> None:
     manifest = tmp_path / "cases.json"
     manifest.write_text(
         '{"schema":"rekursiv.case_manifest.v1","name":"cases",'
         '"benchmark":"example","revision":"v1","sources":['
         '{"path":"records.jsonl","id_field":"case_id","split":"development",'
-        '"expected_count":2,"selector":"split=development"}]}'
+        '"expected_count":2,"selector":"split=development"}]}',
     )
     (tmp_path / "records.jsonl").write_text(
         '{"case_id":"dev-1","split":"development","gold":"hidden"}\n'
         '{"case_id":"holdout-1","split":"holdout","gold":"hidden"}\n'
-        '{"case_id":"dev-2","split":"development","gold":"hidden"}\n'
+        '{"case_id":"dev-2","split":"development","gold":"hidden"}\n',
     )
     panel = PanelDefinition(
         name="panel",

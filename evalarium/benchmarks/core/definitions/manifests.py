@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 from evalarium.benchmarks.core.definitions import (
     load_case_manifest,
     load_provenance_manifest,
+    manifest_exists,
 )
-from evalarium.benchmarks.core.definitions import manifest_exists
 
 
 if TYPE_CHECKING:
@@ -40,14 +40,14 @@ def validate_case_lineage(benchmark_path: Path, benchmark: BenchmarkDefinition) 
             if registry_path is None:
                 raise ValueError(
                     "case manifest declares provenance but no provenance.yaml is "
-                    f"available above {manifest_path}"
+                    f"available above {manifest_path}",
                 )
             known = {entry.id for entry in load_provenance_manifest(registry_path)}
             missing = sorted(refs - known)
             if missing:
                 raise ValueError(
                     f"case manifest {manifest_path} references unknown provenance: "
-                    + ", ".join(missing)
+                    + ", ".join(missing),
                 )
 
 

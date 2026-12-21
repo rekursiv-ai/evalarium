@@ -49,7 +49,7 @@ class AcquisitionSource:
     def __post_init__(self) -> None:
         if not self.owner.strip() or not self.name.strip() or not self.uri.strip():
             raise ValueError(
-                "acquisition source owner, name, and uri must not be empty"
+                "acquisition source owner, name, and uri must not be empty",
             )
         if self.digest is not None and len(self.digest) != 64:
             raise ValueError("acquisition source digest must be a SHA-256 hex digest")
@@ -93,11 +93,17 @@ def verify_cache_asset(asset: CacheAsset) -> CacheVerification:
     path = asset.path.expanduser().resolve()
     if not path.exists():
         return CacheVerification(
-            asset.name, "missing", path, reason="asset does not exist"
+            asset.name,
+            "missing",
+            path,
+            reason="asset does not exist",
         )
     if not path.is_file():
         return CacheVerification(
-            asset.name, "mismatch", path, reason="asset is not a file"
+            asset.name,
+            "mismatch",
+            path,
+            reason="asset is not a file",
         )
     observed_bytes = path.stat().st_size
     observed_digest = sha256(path)
@@ -120,7 +126,11 @@ def verify_cache_asset(asset: CacheAsset) -> CacheVerification:
             "SHA-256 digest does not match the declared identity",
         )
     return CacheVerification(
-        asset.name, "available", path, observed_digest, observed_bytes
+        asset.name,
+        "available",
+        path,
+        observed_digest,
+        observed_bytes,
     )
 
 

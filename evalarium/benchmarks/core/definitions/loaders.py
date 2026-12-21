@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import json
-from pathlib import Path
 
 from treekle import from_plain
 
@@ -37,7 +37,8 @@ def _lookup_in_facts(path: Path) -> dict[str, Any] | None:
             continue
         rel = path.relative_to(parent).as_posix()
         if rel in {"benchmark.yaml", "facts.json"} and isinstance(
-            facts.get("benchmark"), dict
+            facts.get("benchmark"),
+            dict,
         ):
             return facts["benchmark"]
         if rel == "acquisition.json":
@@ -109,7 +110,10 @@ def read_manifest(path: Path) -> tuple[Path, dict[str, Any]]:
 
 
 def _reject_unknown(
-    data: dict[str, Any], allowed: set[str], kind: str, path: Path
+    data: dict[str, Any],
+    allowed: set[str],
+    kind: str,
+    path: Path,
 ) -> None:
     unknown = sorted(set(data) - allowed)
     if unknown:
@@ -233,13 +237,13 @@ def load_benchmark_from_topic(topic: Any) -> BenchmarkDefinition:
         category_manifest = getattr(category, "manifest", None)
         if category_manifest is None:
             raise ValueError(
-                f"benchmark category {category.name!r} must declare a factual manifest"
+                f"benchmark category {category.name!r} must declare a factual manifest",
             )
         factual_category = load_category_manifest(Path(category_manifest))
         if factual_category.name != category.name:
             raise ValueError(
                 f"configured category {category.name!r} does not match factual "
-                f"category {factual_category.name!r}"
+                f"category {factual_category.name!r}",
             )
         configured_panels = tuple(getattr(category, "panels", ()))
         selected: list[PanelDefinition] = []
@@ -250,15 +254,16 @@ def load_benchmark_from_topic(topic: Any) -> BenchmarkDefinition:
             if panel_manifest is None:
                 raise ValueError(
                     f"benchmark panel {category.name}/{panel.name!s} must declare "
-                    "a factual manifest"
+                    "a factual manifest",
                 )
             factual_panel = load_panel_manifest(
-                Path(panel_manifest), category=category.name
+                Path(panel_manifest),
+                category=category.name,
             )
             if factual_panel.name != panel.name:
                 raise ValueError(
                     f"configured panel {panel.name!r} does not match factual "
-                    f"panel {factual_panel.name!r}"
+                    f"panel {factual_panel.name!r}",
                 )
             selected.append(factual_panel)
         if not selected:
@@ -270,7 +275,7 @@ def load_benchmark_from_topic(topic: Any) -> BenchmarkDefinition:
                 panels=tuple(selected),
                 provenance_refs=factual_category.provenance_refs,
                 metadata=factual_category.metadata,
-            )
+            ),
         )
         panels.extend(selected)
 
@@ -315,7 +320,7 @@ def load_provenance_manifest(path: Path) -> tuple[ProvenanceEntry, ...]:
     path, data = _read(path)
     if data.get("schema") != "rekursiv.provenance.v1":
         raise ValueError(
-            f"unsupported provenance schema {data.get('schema')!r}: {path}"
+            f"unsupported provenance schema {data.get('schema')!r}: {path}",
         )
     raw = data.get("entries", [])
     if isinstance(raw, dict):
@@ -348,7 +353,7 @@ def load_provenance_manifest(path: Path) -> tuple[ProvenanceEntry, ...]:
         parents, metadata = value.get("parents", []), value.get("metadata", {})
         if not isinstance(parents, list) or not isinstance(metadata, dict):
             raise ValueError(  # noqa: TRY004 -- existing manifest ValueError contract
-                f"provenance parents must be a list and metadata a mapping: {path}"
+                f"provenance parents must be a list and metadata a mapping: {path}",
             )
         entry = from_plain(value, ProvenanceEntry, allow_imports=False)
         entry.__post_init__()
@@ -361,10 +366,13 @@ def load_panel_recipe(path: Path) -> PanelRecipe:
     path, data = _read(path)
     if data.get("schema") != "rekursiv.panel_recipe.v1":
         raise ValueError(
-            f"unsupported panel recipe schema {data.get('schema')!r}: {path}"
+            f"unsupported panel recipe schema {data.get('schema')!r}: {path}",
         )
     _reject_unknown(
-        data, {"schema", "name", "inputs", "steps", "output"}, "panel recipe", path
+        data,
+        {"schema", "name", "inputs", "steps", "output"},
+        "panel recipe",
+        path,
     )
     inputs, steps = data.get("inputs", []), data.get("steps", [])
     if not isinstance(inputs, list) or not isinstance(steps, list):
@@ -382,7 +390,10 @@ def load_panel_manifest(path: Path, *, category: str | None = None) -> PanelDefi
     if data.get("schema") != "rekursiv.benchmark_panel.v1":
         raise ValueError(f"unsupported panel schema {data.get('schema')!r}: {path}")
     return _panel_from_data(
-        data, path, category=category or data.get("category"), manifest_path=path
+        data,
+        path,
+        category=category or data.get("category"),
+        manifest_path=path,
     )
 
 
@@ -419,7 +430,7 @@ def load_category_manifest(path: Path) -> BenchmarkCategory:
     refs, metadata = data.get("provenance_refs", []), data.get("metadata", {})
     if not isinstance(refs, list) or not isinstance(metadata, dict):
         raise ValueError(  # noqa: TRY004 -- existing manifest ValueError contract
-            f"category provenance_refs must be a list and metadata a mapping: {path}"
+            f"category provenance_refs must be a list and metadata a mapping: {path}",
         )
     if data.get("provenance_manifest"):
         metadata = {**metadata, "provenance_manifest": str(data["provenance_manifest"])}
@@ -437,7 +448,7 @@ def load_split_manifest(path: Path) -> tuple[BenchmarkSplit, ...]:
     path, data = _read(path)
     if data.get("schema") != "rekursiv.benchmark_splits.v1":
         raise ValueError(
-            f"unsupported benchmark split schema {data.get('schema')!r}: {path}"
+            f"unsupported benchmark split schema {data.get('schema')!r}: {path}",
         )
     raw = data.get("splits", {})
     if not isinstance(raw, dict):
@@ -447,7 +458,7 @@ def load_split_manifest(path: Path) -> tuple[BenchmarkSplit, ...]:
         if not isinstance(value, dict):
             raise ValueError(f"benchmark split entries must be mappings: {path}")  # noqa: TRY004 -- existing manifest ValueError contract
         result.append(
-            from_plain({"name": name, **value}, BenchmarkSplit, allow_imports=False)
+            from_plain({"name": name, **value}, BenchmarkSplit, allow_imports=False),
         )
     return tuple(result)
 
@@ -457,7 +468,7 @@ def load_case_manifest(path: Path) -> CaseManifest:
     path, data = _read(path)
     if data.get("schema") != "rekursiv.case_manifest.v1":
         raise ValueError(
-            f"unsupported case manifest schema {data.get('schema')!r}: {path}"
+            f"unsupported case manifest schema {data.get('schema')!r}: {path}",
         )
     raw = data.get("sources", [])
     if not isinstance(raw, list):
@@ -491,7 +502,7 @@ def _panel_from_data(
         manifest = (path.parent / str(value["manifest"])).resolve()
         if not _manifest_exists(manifest):
             raise FileNotFoundError(
-                f"benchmark panel manifest does not exist: {manifest}"
+                f"benchmark panel manifest does not exist: {manifest}",
             )
         return load_panel_manifest(manifest, category=category)
     _reject_unknown(
@@ -538,7 +549,7 @@ def _panel_from_data(
         not isinstance(item, str) or not item.strip() for item in raw_manifests
     ):
         raise ValueError(
-            f"benchmark panel case_manifests must be a list of non-empty paths: {path}"
+            f"benchmark panel case_manifests must be a list of non-empty paths: {path}",
         )
     recipe_value = value.get("recipe")
     if isinstance(recipe_value, str):
@@ -557,7 +568,7 @@ def _panel_from_data(
     refs, selection = value.get("provenance_refs", []), value.get("selection", {})
     if not isinstance(refs, list) or not isinstance(selection, dict):
         raise ValueError(  # noqa: TRY004 -- existing manifest ValueError contract
-            f"benchmark panel provenance_refs must be a list and selection a mapping: {path}"
+            f"benchmark panel provenance_refs must be a list and selection a mapping: {path}",
         )
     resolved_category = category
     if resolved_category is None and value.get("category") is not None:
@@ -606,7 +617,7 @@ def _category_from_data(value: object, path: Path) -> BenchmarkCategory:
         manifest = (path.parent / str(value["manifest"])).resolve()
         if not _manifest_exists(manifest):
             raise FileNotFoundError(
-                f"benchmark category manifest does not exist: {manifest}"
+                f"benchmark category manifest does not exist: {manifest}",
             )
         return load_category_manifest(manifest)
     _reject_unknown(
@@ -626,7 +637,7 @@ def _category_from_data(value: object, path: Path) -> BenchmarkCategory:
         or not isinstance(metadata, dict)
     ):
         raise ValueError(  # noqa: TRY004 -- existing manifest ValueError contract
-            f"benchmark category panels, provenance_refs, and metadata have invalid types: {path}"
+            f"benchmark category panels, provenance_refs, and metadata have invalid types: {path}",
         )
     return BenchmarkCategory(
         name=str(value["name"]),
@@ -644,7 +655,7 @@ def _case_from_data(value: object, panel: str, path: Path) -> BenchmarkCase:
         return BenchmarkCase(case_id=value, panel=panel)
     if not isinstance(value, dict):
         raise ValueError(  # noqa: TRY004 -- existing manifest ValueError contract
-            f"benchmark panel cases must contain strings or mappings: {path}"
+            f"benchmark panel cases must contain strings or mappings: {path}",
         )
     _reject_unknown(
         value,
@@ -680,7 +691,7 @@ def _metric_from_data(value: object, path: Path) -> MetricDefinition:
         return MetricDefinition(name=value)
     if not isinstance(value, dict):
         raise ValueError(  # noqa: TRY004 -- existing manifest ValueError contract
-            f"benchmark panel metrics must contain strings or mappings: {path}"
+            f"benchmark panel metrics must contain strings or mappings: {path}",
         )
     _reject_unknown(value, {"name", "direction", "required"}, "benchmark metric", path)
     return from_plain(value, MetricDefinition, allow_imports=False)
@@ -715,8 +726,6 @@ def _suites_from_data(value: object, path: Path) -> tuple[SuiteDefinition, ...]:
 
 
 __all__ = [
-    "manifest_exists",
-    "read_manifest",
     "load_benchmark",
     "load_benchmark_from_topic",
     "load_case_manifest",
@@ -725,4 +734,6 @@ __all__ = [
     "load_panel_recipe",
     "load_provenance_manifest",
     "load_split_manifest",
+    "manifest_exists",
+    "read_manifest",
 ]

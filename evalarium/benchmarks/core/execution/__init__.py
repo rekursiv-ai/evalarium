@@ -44,10 +44,10 @@ from evalarium.benchmarks.core.reporting.reports import (
 
 __all__ = [
     "RESOURCE_PHASE_NAMES",
-    "BenchmarkEvaluator",
     "BenchmarkBatchEvaluator",
     "BenchmarkBatchExecutor",
     "BenchmarkCaseProvider",
+    "BenchmarkEvaluator",
     "BenchmarkExecutionResult",
     "BenchmarkExecutor",
     "BenchmarkReport",

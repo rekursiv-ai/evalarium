@@ -137,7 +137,7 @@ class BenchmarkSummary:
                 "",
                 "| " + " | ".join(header) + " |",
                 "| " + " | ".join(sep) + " |",
-            ]
+            ],
         )
         totals = dict.fromkeys(suite_names, 0)
         total_cached = 0
@@ -159,9 +159,9 @@ class BenchmarkSummary:
                         panel.cost_tier,
                         *row_counts,
                         _human_bytes(panel.cached_bytes),
-                    ]
+                    ],
                 )
-                + " |"
+                + " |",
             )
         lines.append(
             "| "
@@ -173,9 +173,9 @@ class BenchmarkSummary:
                     "",
                     *(f"**{totals[s]}**" for s in suite_names),
                     f"**{_human_bytes(total_cached)}**",
-                ]
+                ],
             )
-            + " |"
+            + " |",
         )
         lines.append("")
 
@@ -186,13 +186,13 @@ class BenchmarkSummary:
                     "",
                     "| Source ID | Status | Revision | Code license | Data license |",
                     "|---|---|---|---|---|",
-                ]
+                ],
             )
             for s in self.sources:
                 rev = f"`{s.revision[:12]}`" if s.revision else "—"
                 lines.append(
                     f"| `{s.source_id}` | `{s.status}` | {rev} | "
-                    f"{s.code_license or '—'} | {s.data_license or '—'} |"
+                    f"{s.code_license or '—'} | {s.data_license or '—'} |",
                 )
             lines.append("")
 
@@ -234,7 +234,7 @@ def summarize_benchmark(
             for src in case_manifest.sources:
                 if src.split:
                     counts[src.split] = counts.get(src.split, 0) + int(
-                        src.expected_count or 0
+                        src.expected_count or 0,
                     )
         source_dir = str(panel.selection.get("source_dir", "")) or None
         cached_bytes = _dir_size_bytes(cache_root / source_dir) if source_dir else None
@@ -250,7 +250,7 @@ def summarize_benchmark(
                 source_dir=source_dir,
                 cached_bytes=cached_bytes,
                 native_scorer=panel.metadata.get("native_scorer"),
-            )
+            ),
         )
 
     sources: list[SourceSummary] = []
@@ -277,7 +277,7 @@ def summarize_benchmark(
                         revision=entry.get("revision"),
                         code_license=meta.get("code_license"),
                         data_license=meta.get("data_license"),
-                    )
+                    ),
                 )
 
     return BenchmarkSummary(
@@ -297,7 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("benchmark_yaml", help="Path to benchmark.yaml")
     parser.add_argument(
-        "--json", action="store_true", help="Emit JSON instead of markdown."
+        "--json",
+        action="store_true",
+        help="Emit JSON instead of markdown.",
     )
     args = parser.parse_args(argv)
 
@@ -309,12 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-__all__ = [
-    "BenchmarkSummary",
-    "PanelSummary",
-    "SourceSummary",
-    "summarize_benchmark",
-]
+__all__ = ["BenchmarkSummary", "PanelSummary", "SourceSummary", "summarize_benchmark"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

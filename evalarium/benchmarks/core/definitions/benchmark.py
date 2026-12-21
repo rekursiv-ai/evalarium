@@ -122,7 +122,7 @@ class BenchmarkCategory:
             raise ValueError("benchmark category panel names must be unique")
         if any(not value.strip() for value in self.provenance_refs):
             raise ValueError(
-                "benchmark category provenance references must not be empty"
+                "benchmark category provenance references must not be empty",
             )
 
 
@@ -140,7 +140,7 @@ class MetricDefinition:
         if self.direction not in {"higher_is_better", "lower_is_better", "neutral"}:
             raise ValueError(
                 "benchmark metric direction must be higher_is_better, "
-                "lower_is_better, or neutral"
+                "lower_is_better, or neutral",
             )
 
 
@@ -303,7 +303,7 @@ class PanelDefinition:
             raise ValueError("benchmark panel case ids must be unique")
         if any(not manifest.strip() for manifest in self.case_manifests):
             raise ValueError(
-                "benchmark panel case manifest references must not be empty"
+                "benchmark panel case manifest references must not be empty",
             )
         if self.acquisition is not None and not self.acquisition.strip():
             raise ValueError("benchmark panel acquisition reference must not be empty")
@@ -425,12 +425,12 @@ class BenchmarkDefinition:
                     for entry in self.provenance
                     for parent in entry.parents
                     if parent not in known_provenance
-                }
+                },
             )
             if missing_refs:
                 raise ValueError(
                     "benchmark references unknown provenance entries: "
-                    + ", ".join(missing_refs)
+                    + ", ".join(missing_refs),
                 )
 
 

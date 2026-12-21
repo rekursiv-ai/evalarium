@@ -80,4 +80,6 @@ def test_runner_fails_all_cases_when_only_one_batch_side_is_bound() -> None:
 
     assert len(run.results) == 2
     assert all(result.validity == "invalid" for result in run.results)
-    assert all("both execute_panel" in (result.failure_reason or "") for result in run.results)
+    assert all(
+        "both execute_panel" in (result.failure_reason or "") for result in run.results
+    )

@@ -11,10 +11,10 @@ from configgle import Fig, Makeable
 from configgle.launch import resolve_config
 
 from evalarium.benchmarks.core import (
-    BenchmarkEvaluator,
     BenchmarkCaseProvider,
-    BenchmarkExecutor,
     BenchmarkDefinition,
+    BenchmarkEvaluator,
+    BenchmarkExecutor,
     BenchmarkRun,
     run_benchmark,
 )
@@ -56,17 +56,17 @@ class BenchmarkRunExecutor:
         """Optional qualified panel identities; empty means all panels."""
 
         executors: MutableMapping[str, Makeable[BenchmarkExecutor]] = field(
-            default_factory=dict
+            default_factory=dict,
         )
         """Panel executor factories keyed by qualified or local panel identity."""
 
         evaluators: MutableMapping[str, Makeable[BenchmarkEvaluator]] = field(
-            default_factory=dict
+            default_factory=dict,
         )
         """Panel evaluator factories keyed by qualified or local panel identity."""
 
         case_providers: MutableMapping[str, Makeable[BenchmarkCaseProvider]] = field(
-            default_factory=dict
+            default_factory=dict,
         )
         """Lazy case providers keyed by qualified or local panel identity."""
 
@@ -100,7 +100,7 @@ class BenchmarkRunExecutor:
             component = eval_run.benchmarks.get(self.component)
             if component is None:
                 raise ValueError(
-                    f"unknown eval benchmark component: {self.component!r}"
+                    f"unknown eval benchmark component: {self.component!r}",
                 )
             return (component,)
         if eval_run.benchmark is not None:
@@ -110,10 +110,14 @@ class BenchmarkRunExecutor:
         raise ValueError("BenchmarkRunExecutor requires an eval benchmark component")
 
     def _definition(
-        self, eval_run: Evaluation, component: Any
+        self,
+        eval_run: Evaluation,
+        component: Any,
     ) -> tuple[BenchmarkDefinition, dict[str, Any], dict[str, Any], dict[str, Any]]:
         if component is None or component.kind != "benchmark":
-            raise ValueError("BenchmarkRunExecutor requires an eval benchmark component")
+            raise ValueError(
+                "BenchmarkRunExecutor requires an eval benchmark component",
+            )
         manifest = self.manifest or component.manifest
         if component.factory is not None:
             factory_path = component.factory.replace(":", ".", 1)
@@ -124,18 +128,17 @@ class BenchmarkRunExecutor:
                 return composed, {}, {}, {}
             if getattr(composed, "categories", ()):
                 bindings = self._topic_bindings(composed)
-                return (
-                    load_benchmark_from_topic(composed),
-                    *bindings,
-                )
+                return (load_benchmark_from_topic(composed), *bindings)
         if manifest is None:
             raise ValueError(
-                "benchmark component must declare a manifest or a topic factory"
+                "benchmark component must declare a manifest or a topic factory",
             )
         return load_benchmark(manifest), {}, {}, {}
 
     @staticmethod
-    def _topic_bindings(topic: Any) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    def _topic_bindings(
+        topic: Any,
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         """Collect Configgle-injected panel adapters from a topic composition."""
         executors: dict[str, Any] = {}
         evaluators: dict[str, Any] = {}
@@ -155,7 +158,8 @@ class BenchmarkRunExecutor:
         selected = definition.panels
         if self.suite is not None:
             suite = next(
-                (item for item in definition.suites if item.name == self.suite), None
+                (item for item in definition.suites if item.name == self.suite),
+                None,
             )
             if suite is None:
                 raise ValueError(f"unknown benchmark suite: {self.suite!r}")
@@ -208,10 +212,7 @@ class BenchmarkRunExecutor:
                 ) = self._definition(eval_run, component)
                 executors = {**composed_executors, **self.executors}
                 evaluators = {**composed_evaluators, **self.evaluators}
-                case_providers = {
-                    **composed_case_providers,
-                    **self.case_providers,
-                }
+                case_providers = {**composed_case_providers, **self.case_providers}
                 benchmark_run: BenchmarkRun = run_benchmark(
                     definition,
                     executors=executors,
@@ -222,10 +223,7 @@ class BenchmarkRunExecutor:
                         **self.candidate,
                         **dict(candidate or {}),
                     },
-                    runtime={
-                        **dict(eval_run.runtime.values),
-                        **self.runtime,
-                    },
+                    runtime={**dict(eval_run.runtime.values), **self.runtime},
                     panels=self._selected_panels(definition),
                     case_providers=case_providers,
                 )
@@ -239,11 +237,12 @@ class BenchmarkRunExecutor:
                 for panel in benchmark_run.report.panels:
                     for name, values in panel.metrics.items():
                         mean = values.get("mean")
-                        if isinstance(mean, (int, float)) and not isinstance(mean, bool):
+                        if isinstance(mean, (int, float)) and not isinstance(
+                            mean,
+                            bool,
+                        ):
                             metrics[f"{prefix}{panel.panel}.{name}"] = float(mean)
-            complete = bool(reports) and all(
-                item.report.complete for item in reports
-            )
+            complete = bool(reports) and all(item.report.complete for item in reports)
 
             metrics["benchmark_complete"] = float(complete)
             metrics["benchmark_count"] = float(len(reports))
@@ -281,12 +280,7 @@ class BenchmarkRunExecutor:
         candidate: Mapping[str, Any],
     ) -> ExecutionResult:
         """Run the benchmark with candidate context produced by a campaign."""
-        return self.execute(
-            eval_run,
-            run_id=run_id,
-            plan=plan,
-            candidate=candidate,
-        )
+        return self.execute(eval_run, run_id=run_id, plan=plan, candidate=candidate)
 
 
 __all__ = ["BenchmarkRunExecutor"]

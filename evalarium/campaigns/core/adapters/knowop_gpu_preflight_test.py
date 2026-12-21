@@ -25,7 +25,7 @@ def test_gpu_preflight_uses_scheduler_and_drains_native_job(monkeypatch):
             knowop=Path("knowop"),
             profile="alpha.knowop.ai",
             campaign="Issue#401",
-        )
+        ),
     )
 
     assert result.job_id == 1491
@@ -62,5 +62,5 @@ def test_gpu_preflight_preserves_native_failure_log(monkeypatch):
     monkeypatch.setattr(preflight.subprocess, "run", run)
     with pytest.raises(KnowOpDeploymentError, match="missing image"):
         preflight.run_knowop_gpu_preflight(
-            preflight.KnowOpGpuPreflightSpec(knowop=Path("knowop"))
+            preflight.KnowOpGpuPreflightSpec(knowop=Path("knowop")),
         )

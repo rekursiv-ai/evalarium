@@ -80,8 +80,8 @@ wheels = [
 
 [[package]]
 name = "codedoctor"
-version = "0.1.19.dev5+gac8af9ba8"
-source = { git = "https://github.com/rekursiv-ai/codedoctor?branch=main#ac8af9ba83e6afe96042967ac086c5421fd64e02" }
+version = "0.1.19.dev6+g679cddb4b"
+source = { git = "https://github.com/rekursiv-ai/codedoctor?branch=main#679cddb4bb94f625406acd44384c048ca298abd8" }
 dependencies = [
     { name = "pyyaml" },
     { name = "rignore" },
@@ -115,6 +115,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d8/53/6f443c9a4a8358a93a6792e2acffb9d9d5cb0a5cfd8802644b7b1c9a02e4/colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44", size = 27697, upload-time = "2022-10-25T02:36:22.414Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6", size = 25335, upload-time = "2022-10-25T02:36:20.889Z" },
+]
+
+[[package]]
+name = "configgle"
+version = "1.4.10"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "treekle" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bd/07/668c62340b4a3e800103e423c6ba2c168f9a8afdabaa6518e907efd0aeba/configgle-1.4.10.tar.gz", hash = "sha256:ffd8ed21869a473e84d6100858fca73e412f4c79ae9074f1b8555e9e804897f3", size = 396505, upload-time = "2026-12-16T03:23:31.905Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dc/5d/86d027d70a34c398b43f8ce2cb4c8057491b63ff0e5fbd21889a01ea3e74/configgle-1.4.10-py3-none-any.whl", hash = "sha256:2143db8e3e8961118d41d1f77a6eea699e5b517b7244f8043c84e6a82e67a0c5", size = 94019, upload-time = "2026-12-16T03:23:30.641Z" },
 ]
 
 [[package]]
@@ -307,6 +320,10 @@ wheels = [
 name = "evalarium"
 source = { editable = "." }
 default-groups = ["default-cuda", "dev"]
+dependencies = [
+    { name = "configgle" },
+    { name = "treekle" },
+]
 
 [package.optional-dependencies]
 cpu = [
@@ -407,6 +424,7 @@ typecheck = [
 
 [package.metadata]
 requires-dist = [
+    { name = "configgle", specifier = ">=1.4.3" },
     { name = "torch", marker = "extra == 'cpu'" },
     { name = "torch", marker = "extra == 'cu126'" },
     { name = "torch", marker = "extra == 'cu128'" },
@@ -425,6 +443,7 @@ requires-dist = [
     { name = "torchvision", marker = "extra == 'cu130'" },
     { name = "torchvision", marker = "extra == 'cu132'" },
     { name = "torchvision", marker = "extra == 'cu134'" },
+    { name = "treekle", specifier = ">=0.3.0" },
 ]
 provides-extras = ["cpu", "cu126", "cu128", "cu130", "cu132", "cu134"]
 
@@ -1702,8 +1721,8 @@ wheels = [
 
 [[package]]
 name = "rekursiv-ai-typings"
-version = "0.1.32.dev4+g2536660fd"
-source = { git = "https://github.com/rekursiv-ai/typings?branch=main#2536660fde14fc7bdf678f3c63cf4fc3a6d89f51" }
+version = "0.1.32.dev5+g56f498312"
+source = { git = "https://github.com/rekursiv-ai/typings?branch=main#56f498312e8c3b0aa050c111977bec7b5bd4adff" }
 
 [[package]]
 name = "rich"

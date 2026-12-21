@@ -45,14 +45,17 @@ def run_native(options: NativeRunOptions) -> NativeRunArtifacts:
         if not (source / "priml" / "__init__.py").is_file():
             raise RuntimeError(f"PriML source is invalid: {source}")
         environment["PYTHONPATH"] = os.pathsep.join(
-            filter(None, (str(source), environment.get("PYTHONPATH", "")))
+            filter(None, (str(source), environment.get("PYTHONPATH", ""))),
         )
 
     command = build_native_command(options.python, options.experiment)
     log_path = output_dir / "priml.log"
     with log_path.open("w", encoding="utf-8") as log:
         _run_logged(
-            command, env=environment, log=log, timeout_seconds=options.timeout_seconds
+            command,
+            env=environment,
+            log=log,
+            timeout_seconds=options.timeout_seconds,
         )
 
     return NativeRunArtifacts(
@@ -85,7 +88,11 @@ def _first_directory(root: Path, name: str) -> Path | None:
 
 
 def _run_logged(
-    command: list[str], *, env: Mapping[str, str], log: TextIO, timeout_seconds: float
+    command: list[str],
+    *,
+    env: Mapping[str, str],
+    log: TextIO,
+    timeout_seconds: float,
 ) -> None:
     log.write(f"$ {' '.join(command)}\n")
     log.flush()

@@ -16,13 +16,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-LIFECYCLE_PHASES = (
-    "preflight",
-    "prepare",
-    "restore",
-    "inspect",
-    "collect_artifacts",
-)
+LIFECYCLE_PHASES = ("preflight", "prepare", "restore", "inspect", "collect_artifacts")
 
 
 class TargetIdentity(Protocol):
@@ -93,7 +87,9 @@ class TargetArtifactCollection(Protocol):
     """Optional collection of native artifacts after execution."""
 
     def collect_artifacts(
-        self, *, evidence_dir: Path | None = None
+        self,
+        *,
+        evidence_dir: Path | None = None,
     ) -> Mapping[str, Any]:
         """Collect target artifacts after execution."""
         ...

@@ -2,37 +2,38 @@
 
 from evalarium.evals.core.config import (
     BenchmarkRunExecutor,
-    CollectorProtocol,
     CampaignBenchmarkPipelineExecutor,
+    CollectorProtocol,
     EvalComponent,
     Evaluation,
+    EvaluationProtocolRunner,
     ExecutionPlan,
     ExecutorProtocol,
-    EvaluationProtocolRunner,
     IntegrationBinding,
     NoOpExecutor,
     PassthroughCollector,
-    TreatmentSpec,
     TreatmentFactor,
+    TreatmentSpec,
 )
 from evalarium.evals.core.evidence import CandidateManifest
 from evalarium.evals.core.reporting import EvaluationComparison, build_comparison
 
+
 __all__ = [
-    "CollectorProtocol",
+    "BenchmarkRunExecutor",
     "CampaignBenchmarkPipelineExecutor",
     "CandidateManifest",
-    "EvaluationComparison",
-    "build_comparison",
-    "BenchmarkRunExecutor",
+    "CollectorProtocol",
     "EvalComponent",
     "Evaluation",
+    "EvaluationComparison",
+    "EvaluationProtocolRunner",
     "ExecutionPlan",
     "ExecutorProtocol",
-    "EvaluationProtocolRunner",
     "IntegrationBinding",
     "NoOpExecutor",
     "PassthroughCollector",
-    "TreatmentSpec",
     "TreatmentFactor",
+    "TreatmentSpec",
+    "build_comparison",
 ]

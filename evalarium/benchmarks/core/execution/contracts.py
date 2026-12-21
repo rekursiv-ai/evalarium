@@ -162,10 +162,10 @@ class BenchmarkCaseProvider(Protocol):
 
 
 __all__ = [
-    "BenchmarkEvaluator",
     "BenchmarkBatchEvaluator",
     "BenchmarkBatchExecutor",
     "BenchmarkCaseProvider",
+    "BenchmarkEvaluator",
     "BenchmarkExecutionResult",
     "BenchmarkExecutor",
     "CaseEvaluationResult",

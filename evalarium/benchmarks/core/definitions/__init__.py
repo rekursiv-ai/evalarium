@@ -17,8 +17,6 @@ from evalarium.benchmarks.core.definitions.benchmark import (
     SuiteDefinition,
 )
 from evalarium.benchmarks.core.definitions.loaders import (
-    manifest_exists,
-    read_manifest,
     load_benchmark,
     load_benchmark_from_topic,
     load_case_manifest,
@@ -27,6 +25,8 @@ from evalarium.benchmarks.core.definitions.loaders import (
     load_panel_recipe,
     load_provenance_manifest,
     load_split_manifest,
+    manifest_exists,
+    read_manifest,
 )
 from evalarium.benchmarks.core.definitions.manifests import validate_case_lineage
 from evalarium.benchmarks.core.definitions.splits import (
@@ -58,13 +58,13 @@ __all__ = [
     "ensure_suite_allowed",
     "load_benchmark",
     "load_benchmark_from_topic",
-    "manifest_exists",
     "load_case_manifest",
     "load_category_manifest",
     "load_panel_manifest",
     "load_panel_recipe",
     "load_provenance_manifest",
     "load_split_manifest",
+    "manifest_exists",
     "read_manifest",
     "selection_key",
     "sort_units_deterministically",

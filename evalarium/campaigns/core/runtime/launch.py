@@ -29,12 +29,12 @@ from evalarium.campaigns.core.config import (
     RuntimeBinding,
     load_local_runtime,
 )
-from evalarium.evals.core import Evaluation
 from evalarium.campaigns.core.evidence.receipts import (
     RunReceipt,
     load_receipts,
     merge_receipts,
 )
+from evalarium.evals.core import Evaluation
 from evalarium.evals.core.reporting import build_comparison, write_comparison
 
 
@@ -59,14 +59,15 @@ def run_factory(
     if not isinstance(config, Evaluation.Config):
         raise TypeError(
             f"'{factory_path}' returned {type(config).__name__}, "
-            "expected Evaluation.Config"
+            "expected Evaluation.Config",
         )
     if local_runtime is not None:
         local = load_local_runtime(local_runtime)
         if isinstance(config.runtime, RuntimeBinding.Config):
             config.runtime.values.update(local.values)
             if local.knowop_host and isinstance(
-                config.runtime.knowop, KnowOpRuntime.Config
+                config.runtime.knowop,
+                KnowOpRuntime.Config,
             ):
                 config.runtime.knowop.host = local.knowop_host
     if output_dir is not None:
@@ -77,7 +78,7 @@ def run_factory(
         if not isinstance(other, Evaluation.Config):
             raise TypeError(
                 f"'{diff_with}' returned {type(other).__name__}, "
-                "expected Evaluation.Config"
+                "expected Evaluation.Config",
             )
         print(config.udiff(other, mode="fields"))  # noqa: T201 -- CLI stdout
         return None
@@ -160,7 +161,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if receipt is not None:
         print(  # noqa: T201 -- CLI stdout
             f"{receipt.status}: eval={receipt.eval_id} "
-            f"treatment={receipt.treatment} run_id={receipt.run_id}"
+            f"treatment={receipt.treatment} run_id={receipt.run_id}",
         )
     return 0
 

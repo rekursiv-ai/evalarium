@@ -54,15 +54,15 @@ class IsolatedCasePair:
     def __post_init__(self) -> None:
         if self.treatment_input.panel != self.gold.panel:
             raise ValueError(
-                "isolated case panel mismatch between treatment_input and gold"
+                "isolated case panel mismatch between treatment_input and gold",
             )
         if self.treatment_input.unit_id != self.gold.unit_id:
             raise ValueError(
-                "isolated case unit_id mismatch between treatment_input and gold"
+                "isolated case unit_id mismatch between treatment_input and gold",
             )
         if self.treatment_input.query_id != self.gold.query_id:
             raise ValueError(
-                "isolated case query_id mismatch between treatment_input and gold"
+                "isolated case query_id mismatch between treatment_input and gold",
             )
 
 
@@ -124,7 +124,7 @@ def assert_no_forbidden_keys(
                 if str(key) in forbidden:
                     raise ValueError(
                         f"evaluator-only key {key!r} leaked into treatment payload "
-                        f"({context} at {path}.{key})"
+                        f"({context} at {path}.{key})",
                     )
                 _walk(value, f"{path}.{key}")
         elif isinstance(obj, (list, tuple)):
