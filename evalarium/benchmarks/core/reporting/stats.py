@@ -7,7 +7,6 @@ Does not produce cross-panel scalar averages.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -18,7 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ClusterSummary:
     """Point estimate and deterministic cluster-bootstrap interval for one metric."""
 
@@ -32,7 +31,7 @@ class ClusterSummary:
     confidence: float
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PairedClusterDiff:
     """Paired treatment-minus-control difference clustered on independent units."""
 
@@ -45,39 +44,6 @@ class PairedClusterDiff:
     confidence: float
 
 
-def _group_cluster_means(
-    items: Iterable[tuple[str, float]],
-) -> list[tuple[str, float, int]]:
-    buckets: dict[str, list[float]] = defaultdict(list)
-    for cluster_id, value in items:
-        buckets[str(cluster_id)].append(float(value))
-    return [
-        (cid, sum(vals) / len(vals), len(vals)) for cid, vals in sorted(buckets.items())
-    ]
-
-
-def _bootstrap_interval(
-    values: Sequence[float],
-    *,
-    resamples: int,
-    confidence: float,
-    seed: int,
-) -> tuple[float, float]:
-    if not values:
-        raise ValueError("cannot bootstrap empty cluster values")
-    if len(values) == 1:
-        return values[0], values[0]
-    rng = random.Random(seed)  # noqa: S311 -- non-cryptographic bootstrap RNG
-    n = len(values)
-    means = sorted(
-        sum(values[rng.randrange(n)] for _ in range(n)) / n for _ in range(resamples)
-    )
-    alpha = (1.0 - confidence) / 2.0
-    low_idx = max(0, min(resamples - 1, int(alpha * resamples)))
-    high_idx = max(0, min(resamples - 1, int((1.0 - alpha) * resamples)))
-    return means[low_idx], means[high_idx]
-
-
 def cluster_bootstrap_ci(
     metric: str,
     observations: Iterable[tuple[str, float]],
@@ -86,12 +52,27 @@ def cluster_bootstrap_ci(
     confidence: float = 0.95,
     seed: int = 0,
 ) -> ClusterSummary:
-    """Compute equal-cluster-weight mean and bootstrap CI over ``(cluster_id, value)``."""
+    """Compute an equal-cluster-weight mean and its bootstrap interval.
+
+    Args:
+      metric: The metric's name.
+      observations: ``(cluster_id, value)`` pairs; each cluster's values are
+        averaged before the clusters are.
+      resamples: Bootstrap resamples of the cluster means.
+      confidence: The interval's coverage.
+      seed: The resampling seed.
+
+    Returns:
+      summary: The mean of cluster means and its interval.
+
+    Raises:
+      ValueError: If there are no observations.
+
+    """
     groups = _group_cluster_means(observations)
     if not groups:
         raise ValueError(f"no observations provided for metric {metric!r}")
     cluster_means = [mean for _, mean, _ in groups]
-    overall = sum(cluster_means) / len(cluster_means)
     ci_low, ci_high = _bootstrap_interval(
         cluster_means,
         resamples=resamples,
@@ -102,7 +83,7 @@ def cluster_bootstrap_ci(
         metric=metric,
         clusters=len(groups),
         items=sum(count for _, _, count in groups),
-        mean=overall,
+        mean=sum(cluster_means) / len(cluster_means),
         ci_low=ci_low,
         ci_high=ci_high,
         resamples=resamples,
@@ -119,12 +100,27 @@ def paired_cluster_diff(
     confidence: float = 0.95,
     seed: int = 0,
 ) -> PairedClusterDiff:
-    """Compute paired ``treatment - control`` mean and bootstrap CI on shared clusters."""
+    """Compute the paired ``treatment - control`` mean and its bootstrap interval.
+
+    Args:
+      metric: The metric's name.
+      treatment: Each cluster's treatment value.
+      control: Each cluster's control value.
+      resamples: Bootstrap resamples of the differences.
+      confidence: The interval's coverage.
+      seed: The resampling seed.
+
+    Returns:
+      diff: The mean difference over the clusters both arms share.
+
+    Raises:
+      ValueError: If the arms share no cluster.
+
+    """
     shared = sorted(set(treatment) & set(control))
     if not shared:
         raise ValueError(f"no shared clusters for paired metric {metric!r}")
-    diffs = [float(treatment[cid]) - float(control[cid]) for cid in shared]
-    mean_diff = sum(diffs) / len(diffs)
+    diffs = [treatment[cid] - control[cid] for cid in shared]
     ci_low, ci_high = _bootstrap_interval(
         diffs,
         resamples=resamples,
@@ -134,12 +130,45 @@ def paired_cluster_diff(
     return PairedClusterDiff(
         metric=metric,
         shared_clusters=len(shared),
-        mean_diff=mean_diff,
+        mean_diff=sum(diffs) / len(diffs),
         ci_low=ci_low,
         ci_high=ci_high,
         resamples=resamples,
         confidence=confidence,
     )
+
+
+def _group_cluster_means(
+    items: Iterable[tuple[str, float]],
+) -> list[tuple[str, float, int]]:
+    """Return each cluster's id, mean value, and item count, sorted by id."""
+    buckets: dict[str, list[float]] = {}
+    for cluster_id, value in items:
+        buckets.setdefault(cluster_id, []).append(value)
+    return [
+        (cid, sum(vals) / len(vals), len(vals)) for cid, vals in sorted(buckets.items())
+    ]
+
+
+def _bootstrap_interval(
+    values: Sequence[float],
+    *,
+    resamples: int,
+    confidence: float,
+    seed: int,
+) -> tuple[float, float]:
+    """Return the percentile bootstrap interval of the mean of ``values``."""
+    if len(values) == 1:
+        return values[0], values[0]
+    rng = random.Random(seed)  # noqa: S311 -- Bootstrap resampling needs no cryptographic RNG.
+    n = len(values)
+    means = sorted(
+        sum(values[rng.randrange(n)] for _ in range(n)) / n for _ in range(resamples)
+    )
+    alpha = (1.0 - confidence) / 2.0
+    low = max(0, min(resamples - 1, int(alpha * resamples)))
+    high = max(0, min(resamples - 1, int((1.0 - alpha) * resamples)))
+    return means[low], means[high]
 
 
 __all__ = [

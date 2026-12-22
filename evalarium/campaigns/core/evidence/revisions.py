@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from functools import partial
+from typing import TYPE_CHECKING, TypedDict
 
 import hashlib
 import subprocess
@@ -12,77 +13,70 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def sha256(path: Path) -> str:
-    """Return the SHA-256 digest of one file."""
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+class GitState(TypedDict):
+    """A checkout's commit and a digest of every file it would commit."""
+
+    commit: str | None
+    dirty: bool
+    status: list[str]
+    worktree_sha256: str
+    file_count: int
 
 
 def git_revision(path: Path) -> str | None:
-    """Return a checkout's HEAD, or ``None`` for a non-Git path."""
+    """Return a checkout's HEAD commit.
+
+    Args:
+      path: Any path inside the checkout.
+
+    Returns:
+      commit: The commit, or ``None`` outside a Git checkout.
+
+    """
     try:
-        result = subprocess.run(  # noqa: S603 -- fixed git argv
-            ["git", "-C", str(path), "rev-parse", "HEAD"],  # noqa: S607 -- standard git on PATH
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        return git_output(path, "rev-parse", "HEAD").decode().strip() or None
     except (OSError, subprocess.CalledProcessError):
         return None
-    return result.stdout.strip() or None
 
 
-def git_state(path: Path) -> dict[str, Any] | None:
-    """Describe a checkout, including uncommitted tracked and untracked content."""
+def git_state(path: Path) -> GitState | None:
+    """Describe a checkout, including uncommitted tracked and untracked content.
+
+    Args:
+      path: The checkout's root.
+
+    Returns:
+      state: Its commit, status lines, and a digest over the name and content
+        of every tracked or untracked, unignored file; ``None`` outside a Git
+        checkout.
+
+    """
     root = path.expanduser().resolve()
     try:
-        head = subprocess.run(  # noqa: S603 -- fixed git argv
-            ["git", "-C", str(root), "rev-parse", "HEAD"],  # noqa: S607 -- standard git on PATH
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-        status = subprocess.run(  # noqa: S603 -- fixed git argv
-            [  # noqa: S607 -- standard git on PATH
-                "git",
-                "-C",
-                str(root),
-                "status",
-                "--porcelain=v1",
-                "--untracked-files=all",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-        files = subprocess.run(  # noqa: S603 -- fixed git argv
-            [  # noqa: S607 -- standard git on PATH
-                "git",
-                "-C",
-                str(root),
-                "ls-files",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-                "-z",
-            ],
-            check=True,
-            capture_output=True,
-        ).stdout.split(b"\0")
+        head = git_output(root, "rev-parse", "HEAD").decode().strip()
+        status = git_output(
+            root,
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+        ).decode()
+        names = git_output(
+            root,
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ).split(b"\0")
         digest = hashlib.sha256()
         file_count = 0
-        for raw_name in sorted(item for item in files if item):
-            relative = raw_name.decode("utf-8", errors="surrogateescape")
-            candidate = root / relative
+        for name in sorted(item for item in names if item):
+            candidate = root / name.decode("utf-8", errors="surrogateescape")
             if not candidate.is_file():
                 continue
-            digest.update(raw_name)
-            digest.update(b"\0")
+            digest.update(name + b"\0")
             with candidate.open("rb") as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                for chunk in iter(partial(stream.read, 1 << 20), b""):
                     digest.update(chunk)
             digest.update(b"\0")
             file_count += 1
@@ -97,4 +91,26 @@ def git_state(path: Path) -> dict[str, Any] | None:
     }
 
 
-__all__ = ["git_revision", "git_state", "sha256"]
+def git_output(root: Path, *args: str) -> bytes:
+    """Return the output of one ``git`` command run in a checkout.
+
+    Args:
+      root: The checkout.
+      *args: The git subcommand and its arguments.
+
+    Returns:
+      stdout: What the command printed.
+
+    Raises:
+      OSError: If git cannot run.
+      subprocess.CalledProcessError: If the command fails.
+
+    """
+    return subprocess.run(  # noqa: S603 -- Callers pass fixed git subcommands.
+        ["git", "-C", str(root), *args],  # noqa: S607 -- Git is found on PATH.
+        check=True,
+        capture_output=True,
+    ).stdout
+
+
+__all__ = ["GitState", "git_output", "git_revision", "git_state"]

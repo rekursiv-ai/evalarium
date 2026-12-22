@@ -1,34 +1,29 @@
 r"""Launch a Configgle-based campaign/eval factory with CLI overrides.
 
-Built directly on ``configgle.launch.resolve_config`` and
-``configgle.apply_overrides``. Emits a standard ``rekursiv.run_receipt.v1``
-``RunReceipt`` (with a ``treekle``-serialized config snapshot in provenance) and
-an ``EvalReport``.
+Resolves the factory with ``configgle.launch.resolve_config``, applies
+overrides with ``configgle.apply_overrides``, runs it, and writes a
+``rekursiv.run_receipt.v1`` receipt (its provenance holds the config) and a
+comparison report.
 
-Example::
+Examples:
+  python -m evalarium.campaigns.core.runtime \
+      evalarium.experimental.evals.systemone_aircopbench.experiments.systemone \
+      --override budget.max_cost_usd=2.0 --output-dir /opt/scratch/runs/pilot-out
 
-    python -m evalarium.campaigns.core.runtime.launch \\
-        evalarium.experimental.evals.systemone_aircopbench.experiments.systemone \\
-        --override budget.max_cost_usd=2.0 \\
-        --output-dir .scratch/pilot-out
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, cast
 
 import argparse
-import sys
 
 from configgle import apply_overrides
 from configgle.launch import resolve_config
 
-from evalarium.campaigns.core.config import (
-    KnowOpRuntime,
-    RuntimeBinding,
-    load_local_runtime,
-)
+from evalarium.campaigns.core.config.local import load_local_runtime
+from evalarium.campaigns.core.config.runtime import KnowOpRuntime, RuntimeBinding
 from evalarium.campaigns.core.evidence.receipts import (
     RunReceipt,
     load_receipts,
@@ -49,61 +44,79 @@ def run_factory(
     local_runtime: Path | None = None,
     output_dir: Path | None = None,
     run_id: str | None = None,
-    print_only: bool = False,
-    diff_with: str | None = None,
-) -> RunReceipt | None:
-    """Resolve, override, optionally diff/print, and execute a factory."""
-    config = resolve_config(factory_path)
-    if overrides:
-        apply_overrides(config, list(overrides))
-    if not isinstance(config, Evaluation.Config):
-        raise TypeError(
-            f"'{factory_path}' returned {type(config).__name__}, "
-            "expected Evaluation.Config",
-        )
-    if local_runtime is not None:
-        local = load_local_runtime(local_runtime)
-        if isinstance(config.runtime, RuntimeBinding.Config):
-            config.runtime.values.update(local.values)
-            if local.knowop_host and isinstance(
-                config.runtime.knowop,
-                KnowOpRuntime.Config,
-            ):
-                config.runtime.knowop.host = local.knowop_host
-    if output_dir is not None:
-        config.output_dir = output_dir.expanduser().resolve()
+) -> RunReceipt:
+    """Resolve, override, and run an evaluation factory.
 
-    if diff_with is not None:
-        other = resolve_config(diff_with)
-        if not isinstance(other, Evaluation.Config):
-            raise TypeError(
-                f"'{diff_with}' returned {type(other).__name__}, "
-                "expected Evaluation.Config",
-            )
-        print(config.udiff(other, mode="fields"))  # noqa: T201 -- CLI stdout
-        return None
+    Args:
+      factory_path: Dotted path to a zero-argument factory.
+      overrides: ``PATH=VALUE`` config overrides.
+      local_runtime: A ``runtime.local.json`` whose values join the runtime's.
+      output_dir: Where receipts and the comparison report go.
+      run_id: The run's id; generated when not given.
 
-    if print_only:
-        print(config.pformat())  # noqa: T201 -- CLI stdout
-        return None
+    Returns:
+      receipt: The run's receipt.
 
-    eval_run = config.make()
-    receipt = eval_run.run(run_id=run_id)
-
-    if config.output_dir is not None:
-        existing = load_receipts(config.output_dir)
-        all_receipts = merge_receipts(existing, (receipt,))
-        report = build_comparison(eval_run, all_receipts)
-        write_comparison(report, config.output_dir / "report.json")
-
-    return receipt
-
-
-def build_parser() -> argparse.ArgumentParser:
-    """Build the CLI argument parser for launching Configgle factories."""
-    parser = argparse.ArgumentParser(
-        description="Launch a Configgle-based Rekursiv eval factory.",
+    """
+    config = _configure(
+        factory_path,
+        overrides=overrides,
+        local_runtime=local_runtime,
+        output_dir=output_dir,
     )
+    return _run(config, run_id=run_id)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run, print, or diff an evaluation factory from the command line.
+
+    Args:
+      argv: Command-line arguments; the process's by default.
+
+    Returns:
+      status: The process exit code.
+
+    """
+    parser = argparse.ArgumentParser(
+        description=(__doc__ or "").strip(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    _add_arguments(parser)
+    flags = cast("Flags", parser.parse_args(argv))
+    config = _configure(
+        flags.config,
+        overrides=flags.override,
+        local_runtime=flags.local_runtime,
+        output_dir=flags.output_dir,
+    )
+    if flags.diff_with is not None:
+        text = config.udiff(_evaluation(flags.diff_with), mode="fields")
+    elif flags.print_only:
+        text = config.pformat()
+    else:
+        receipt = _run(config, run_id=flags.run_id)
+        text = (
+            f"{receipt.status}: eval={receipt.eval_id} "
+            f"treatment={receipt.treatment} run_id={receipt.run_id}"
+        )
+    print(text)  # noqa: T201 -- The CLI writes its result to stdout.
+    return 0
+
+
+class Flags(Protocol):
+    """Parsed command-line flags."""
+
+    config: str
+    override: list[str]
+    local_runtime: Path | None
+    output_dir: Path | None
+    run_id: str | None
+    print_only: bool
+    diff_with: str | None
+
+
+def _add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Register flags on ``parser``."""
     parser.add_argument(
         "config",
         help="Dotted path to a zero-arg factory returning Evaluation.Config.",
@@ -119,7 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--local-runtime",
         type=Path,
         default=None,
-        help="Optional gitignored runtime.local.yaml loaded safely via treekle.",
+        help="Optional gitignored runtime.local.json.",
     )
     parser.add_argument(
         "--output-dir",
@@ -135,39 +148,62 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--print-only",
         action="store_true",
-        help="Pretty-print the finalized config diff and exit.",
+        help="Pretty-print the finalized config and exit.",
     )
     parser.add_argument(
         "--diff-with",
         default=None,
         help="Compare this config against another factory path (mode='fields').",
     )
-    return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Parse CLI arguments and launch the requested Configgle factory."""
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    receipt = run_factory(
-        args.config,
-        overrides=args.override,
-        local_runtime=args.local_runtime,
-        output_dir=args.output_dir,
-        run_id=args.run_id,
-        print_only=args.print_only,
-        diff_with=args.diff_with,
-    )
-    if receipt is not None:
-        print(  # noqa: T201 -- CLI stdout
-            f"{receipt.status}: eval={receipt.eval_id} "
-            f"treatment={receipt.treatment} run_id={receipt.run_id}",
+def _evaluation(factory_path: str) -> Evaluation.Config:
+    """Resolve a factory that must return an evaluation config."""
+    config = resolve_config(factory_path)
+    if not isinstance(config, Evaluation.Config):
+        raise TypeError(
+            f"'{factory_path}' returned {type(config).__name__}, "
+            "expected Evaluation.Config",
         )
-    return 0
+    return config
 
 
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+def _configure(
+    factory_path: str,
+    *,
+    overrides: Sequence[str],
+    local_runtime: Path | None,
+    output_dir: Path | None,
+) -> Evaluation.Config:
+    """Resolve a factory and apply overrides, local runtime values, and output."""
+    config = _evaluation(factory_path)
+    if overrides:
+        apply_overrides(config, list(overrides))
+    if local_runtime is not None:
+        local = load_local_runtime(local_runtime)
+        if isinstance(config.runtime, RuntimeBinding.Config):
+            config.runtime.values.update(local.values)
+            if local.knowop_host and isinstance(
+                config.runtime.knowop,
+                KnowOpRuntime.Config,
+            ):
+                config.runtime.knowop.host = local.knowop_host
+    if output_dir is not None:
+        config.output_dir = output_dir.expanduser().resolve()
+    return config
 
 
-__all__ = ["build_parser", "main", "run_factory"]
+def _run(config: Evaluation.Config, *, run_id: str | None) -> RunReceipt:
+    """Run a configured evaluation, then refresh its output's comparison report."""
+    eval_run = config.make()
+    receipt = eval_run.run(run_id=run_id)
+    if config.output_dir is not None:
+        receipts = merge_receipts(load_receipts(config.output_dir), (receipt,))
+        write_comparison(
+            build_comparison(eval_run, receipts),
+            config.output_dir / "report.json",
+        )
+    return receipt
+
+
+__all__ = ["main", "run_factory"]

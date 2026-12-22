@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
-
-import json
+from typing import TYPE_CHECKING
 
 from configgle import Fig
-from treekle import from_plain
+from treekle import MutablePlainTree, PlainTree, from_plain, json_loads
 
-from evalarium.benchmarks.core.definitions import load_case_manifest
 from evalarium.benchmarks.core.definitions.benchmark import (
     BenchmarkCase,
     PanelDefinition,
 )
+from evalarium.benchmarks.core.definitions.loaders import load_case_manifest
 
 
 if TYPE_CHECKING:
@@ -22,7 +20,7 @@ if TYPE_CHECKING:
 
 
 class ManifestCaseProvider:
-    """Materialize stable case identities from a panel's Treekle manifest.
+    """Materialize stable case identities from a panel's case manifests.
 
     The provider deliberately returns identity and provenance metadata only.
     Native panel adapters remain responsible for loading treatment inputs and
@@ -52,35 +50,49 @@ class ManifestCaseProvider:
         self,
         *,
         panel: PanelDefinition,
-        runtime: Mapping[str, Any],
+        runtime: Mapping[str, object],
     ) -> Iterable[BenchmarkCase]:
-        """Yield cases in manifest/source order without loading payloads."""
+        """Return cases in manifest and source order without loading payloads.
+
+        Args:
+          panel: The panel whose case manifests to read.
+          runtime: Run-wide settings; a ``benchmark_data_root`` overrides the
+            configured source root.
+
+        Returns:
+          cases: Up to ``max_cases`` cases; the panel's own when it declares no
+            case manifests.
+
+        Raises:
+          ValueError: If the panel has case manifests but no manifest path, or a
+            source yields a different count than it declares.
+
+        """
         if not panel.case_manifests:
             return panel.cases
         if panel.manifest_path is None:
             raise ValueError(
                 f"panel {panel.identity} declares case manifests without a manifest path",
             )
-
+        if self.max_cases == 0:
+            return ()
         result: list[BenchmarkCase] = []
         for reference in panel.case_manifests:
             manifest_path = (panel.manifest_path.parent / reference).resolve()
-            case_manifest = load_case_manifest(manifest_path)
-            for source in case_manifest.sources:
+            for source in load_case_manifest(manifest_path).sources:
                 if self.split is not None and source.split != self.split:
                     continue
-                ids = self._declared_ids(source.metadata)
+                ids = _declared_ids(source.metadata)
                 if ids is None:
-                    source_path = self._resolve_source(
-                        source.path,
-                        manifest_path=manifest_path,
-                        runtime=runtime,
-                    )
                     ids = self._read_ids(
-                        source_path,
-                        source.id_field,
-                        source.selector,
-                        panel.selection,
+                        self._resolve_source(
+                            source.path,
+                            manifest_path=manifest_path,
+                            runtime=runtime,
+                        ),
+                        id_field=source.id_field,
+                        selector=source.selector,
+                        selection=panel.selection,
                     )
                 if len(ids) != source.expected_count:
                     raise ValueError(
@@ -100,48 +112,36 @@ class ManifestCaseProvider:
                                 "selector": source.selector,
                                 "source_metadata": dict(source.metadata),
                             },
-                            provenance_refs=tuple(source.provenance_refs),
+                            provenance_refs=source.provenance_refs,
                         ),
                     )
-                    if self.max_cases is not None and len(result) >= self.max_cases:
+                    if len(result) == self.max_cases:
                         return tuple(result)
         return tuple(result)
-
-    @staticmethod
-    def _declared_ids(metadata: Mapping[str, Any]) -> tuple[str, ...] | None:
-        raw = metadata.get("unit_ids")
-        if raw is None:
-            return None
-        if not isinstance(raw, (list, tuple)) or any(
-            not isinstance(value, str) or not value.strip() for value in raw
-        ):
-            raise ValueError("case source metadata.unit_ids must be non-empty strings")
-        return tuple(raw)
 
     def _resolve_source(
         self,
         source: str,
         *,
         manifest_path: Path,
-        runtime: Mapping[str, Any],
+        runtime: Mapping[str, object],
     ) -> Path:
+        """Find a case source: absolute, under the data root, or above the manifest."""
         source_path = Path(source).expanduser()
         if source_path.is_absolute():
             return source_path
-        roots: list[Path] = []
-        configured_root = runtime.get("benchmark_data_root", self.source_root)
-        if configured_root is not None:
-            roots.append(Path(configured_root).expanduser())
-        roots.append(manifest_path.parent)
-        roots.extend(manifest_path.parents)
-        seen: set[Path] = set()
-        candidates = []
+        configured = runtime.get("benchmark_data_root", self.source_root)
+        roots = [
+            *(
+                [Path(configured).expanduser()]
+                if isinstance(configured, str | Path)
+                else []
+            ),
+            manifest_path.parent,
+            *manifest_path.parents,
+        ]
         for root in roots:
             candidate = (root / source_path).resolve()
-            if candidate in seen:
-                continue
-            seen.add(candidate)
-            candidates.append(candidate)
             if candidate.is_file():
                 return candidate
         raise FileNotFoundError(
@@ -149,70 +149,66 @@ class ManifestCaseProvider:
             "implicit acquisition is disabled",
         )
 
-    @staticmethod
+    @classmethod
     def _read_ids(
+        cls,
         path: Path,
+        *,
         id_field: str,
         selector: str | None,
-        selection: Mapping[str, Any] | None = None,
+        selection: Mapping[str, PlainTree],
     ) -> tuple[str, ...]:
-        if path.suffix.lower() == ".jsonl":
-            records = [
-                ManifestCaseProvider._plain_record(json.loads(line))
-                for line in path.read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
-        elif path.suffix.lower() == ".json":
-            value = json.loads(path.read_text(encoding="utf-8"))
-            value = ManifestCaseProvider._plain_record(value)
-            if isinstance(value, list):
-                records = [ManifestCaseProvider._plain_record(item) for item in value]
-            elif isinstance(value, dict) and isinstance(value.get("cases"), list):
-                records = [
-                    ManifestCaseProvider._plain_record(item) for item in value["cases"]
-                ]
-            elif isinstance(value, dict):
-                records = [value]
-            else:
-                raise ValueError(f"case source must contain mappings: {path}")
-        else:
-            raise ValueError(f"unsupported case source format: {path}")
-
+        """Return the ids of the source records the selector and selection keep."""
         filters = _parse_selector(selector)
-        selection = selection or {}
-        prefix_filters = {
-            key.removesuffix("_prefix"): str(value)
+        prefixes = {
+            key: str(value)
             for key, value in selection.items()
             if key.endswith("_prefix")
         }
         ids: list[str] = []
-        for record in records:
-            if (
-                not isinstance(record, dict)
-                or not _matches(record, filters)
-                or not _matches_prefixes(record, prefix_filters)
+        for record in _records(path):
+            if not (
+                isinstance(record, dict)
+                and _matches(record, filters)
+                and _matches(record, prefixes)
             ):
                 continue
             value = record.get(id_field)
-            if not isinstance(value, (str, int)) or not str(value).strip():
+            if not isinstance(value, str | int) or not str(value).strip():
                 raise ValueError(f"case source {path} has no usable {id_field!r}")
             ids.append(str(value))
         return tuple(ids)
 
-    @staticmethod
-    def _plain_record(value: Any) -> Any:
-        return from_plain(
-            value,
-            dict if isinstance(value, dict) else list,
-            allow_imports=False,
-        )
+
+def _declared_ids(metadata: Mapping[str, PlainTree]) -> tuple[str, ...] | None:
+    """Return the ``unit_ids`` a case source lists in its metadata, if any."""
+    ids = from_plain(metadata.get("unit_ids"), tuple[str, ...], default=None)
+    if ids is not None and any(not value.strip() for value in ids):
+        raise ValueError("case source metadata.unit_ids must be non-empty strings")
+    return ids
+
+
+def _records(path: Path) -> list[MutablePlainTree]:
+    """Read a JSON lines file, or a JSON list, ``cases`` list, or single record."""
+    text = path.read_text(encoding="utf-8")
+    suffix = path.suffix.lower()
+    if suffix == ".jsonl":
+        return [json_loads(line) for line in text.splitlines() if line.strip()]
+    if suffix != ".json":
+        raise ValueError(f"unsupported case source format: {path}")
+    value = json_loads(text)
+    if isinstance(value, list):
+        return value
+    if isinstance(value, dict):
+        cases = value.get("cases")
+        return cases if isinstance(cases, list) else [value]
+    raise ValueError(f"case source must contain mappings: {path}")
 
 
 def _parse_selector(selector: str | None) -> dict[str, str]:
-    if not selector:
-        return {}
+    """Parse ``key=value;key=value`` filters; a ``_prefix`` key matches a prefix."""
     filters: dict[str, str] = {}
-    for item in selector.split(";"):
+    for item in (selector or "").split(";"):
         if not item:
             continue
         if "=" not in item:
@@ -224,18 +220,16 @@ def _parse_selector(selector: str | None) -> dict[str, str]:
     return filters
 
 
-def _matches(record: Mapping[str, Any], filters: Mapping[str, str]) -> bool:
+def _matches(
+    record: Mapping[str, MutablePlainTree],
+    filters: Mapping[str, str],
+) -> bool:
+    """Return whether a record satisfies every filter."""
     return all(
         str(record.get(key.removesuffix("_prefix"), "")).startswith(value)
         if key.endswith("_prefix")
         else str(record.get(key)) == value
         for key, value in filters.items()
-    )
-
-
-def _matches_prefixes(record: Mapping[str, Any], filters: Mapping[str, str]) -> bool:
-    return all(
-        str(record.get(key, "")).startswith(value) for key, value in filters.items()
     )
 
 

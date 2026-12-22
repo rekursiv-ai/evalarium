@@ -1,43 +1,44 @@
 """Stable receipts for one concrete campaign execution.
 
-Serialized with ``treekle`` (Rust core) using ``allow_imports=False`` so
-receipt inspection never executes module imports from untrusted payloads.
+Read with ``treekle``, which never imports modules a payload names, so
+inspecting a receipt never runs code from it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import json
 import warnings
 
-from treekle import ReadError, from_plain, to_plain
+from treekle import PlainTree, ReadError, from_plain, json_loads
 
-from evalarium.campaigns.core.evidence.artifacts import write_json
+from evalarium.benchmarks.core.execution.contracts import Record
+from evalarium.benchmarks.core.reporting.reports import write_json
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class RunReceipt:
     """Execution facts, kept separate from scientific interpretation."""
 
     campaign_id: str
     run_id: str
     status: str
-    native_revisions: Mapping[str, str] = field(default_factory=dict)
-    input_digests: Mapping[str, str] = field(default_factory=dict)
+    native_revisions: Mapping[str, str] = field(default_factory=dict[str, str])
+    input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
     treatment: str | None = None
-    native_ids: Mapping[str, str] = field(default_factory=dict)
-    artifacts: Mapping[str, Any] = field(default_factory=dict)
-    metrics: Mapping[str, Any] = field(default_factory=dict)
+    native_ids: Mapping[str, str] = field(default_factory=dict[str, str])
+    artifacts: Record = field(default_factory=dict[str, PlainTree])
+    metrics: Record = field(default_factory=dict[str, PlainTree])
     failure_reason: str | None = None
     eval_id: str | None = None
-    provenance: Mapping[str, Any] = field(default_factory=dict)
+    provenance: Record = field(default_factory=dict[str, PlainTree])
 
     def __post_init__(self) -> None:
         if not self.campaign_id.strip() or not self.run_id.strip():
@@ -45,50 +46,72 @@ class RunReceipt:
         if not self.status.strip():
             raise ValueError("receipt status must not be empty")
 
-    def as_dict(self) -> dict[str, Any]:
-        """Serialize this receipt to an untagged JSON-safe dictionary."""
-        payload = to_plain(self, dialect="json", target=type(self))
-        assert isinstance(payload, dict)
+    def as_dict(self) -> dict[str, PlainTree]:
+        """Serialize this receipt to a JSON-safe dictionary.
+
+        Returns:
+          payload: Its schema, then every field by name, empty ones included.
+
+        """
         return {
             "schema": "rekursiv.run_receipt.v1",
             "campaign_id": self.campaign_id,
             "run_id": self.run_id,
             "status": self.status,
-            "native_revisions": payload.get("native_revisions", {}),
-            "input_digests": payload.get("input_digests", {}),
+            "native_revisions": dict(self.native_revisions),
+            "input_digests": dict(self.input_digests),
             "treatment": self.treatment,
-            "native_ids": payload.get("native_ids", {}),
-            "artifacts": payload.get("artifacts", {}),
-            "metrics": payload.get("metrics", {}),
+            "native_ids": dict(self.native_ids),
+            "artifacts": dict(self.artifacts),
+            "metrics": dict(self.metrics),
             "failure_reason": self.failure_reason,
             "eval_id": self.eval_id,
-            "provenance": payload.get("provenance", {}),
+            "provenance": dict(self.provenance),
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> RunReceipt:
-        """Load a receipt via treekle with ``allow_imports=False``."""
-        cleaned = {key: value for key, value in data.items() if key != "schema"}
-        return from_plain(cleaned, cls, allow_imports=False)
+    def from_dict(cls, data: Mapping[str, PlainTree]) -> RunReceipt:
+        """Read a receipt ``as_dict`` wrote.
 
-    def write(self, destination: str | Path) -> Path:
-        """Write this receipt as JSON to ``destination``."""
+        Args:
+          data: The serialized receipt, with or without its schema.
+
+        Returns:
+          receipt: The receipt.
+
+        """
+        return from_plain({key: data[key] for key in data if key != "schema"}, cls)
+
+    def write(self, destination: Path) -> Path:
+        """Write this receipt as JSON.
+
+        Args:
+          destination: The file to write.
+
+        Returns:
+          path: The resolved file written.
+
+        """
         return write_json(destination, self.as_dict())
 
 
 def load_receipts(directory: Path) -> tuple[RunReceipt, ...]:
-    """Load standard receipts from a staged eval output directory.
+    """Load the run receipts in a staged eval output directory.
 
-    Uses ``treekle.from_plain(..., allow_imports=False)`` and warns with the
-    exact ``FieldPath`` failures on malformed receipts instead of silently
-    discarding them.
+    A JSON file that is unreadable or not a receipt is skipped; a receipt that
+    fails to read is skipped with a warning naming its bad fields.
+
+    Args:
+      directory: The output directory.
+
+    Returns:
+      receipts: Its receipts, ordered by file name.
+
     """
-    if not directory.exists():
-        return ()
     receipts: list[RunReceipt] = []
     for path in sorted(directory.glob("*.json")):
         try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload = json_loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if (
@@ -99,17 +122,22 @@ def load_receipts(directory: Path) -> tuple[RunReceipt, ...]:
         try:
             receipts.append(RunReceipt.from_dict(payload))
         except ReadError as error:
-            bad_paths = ", ".join(".".join(map(str, p)) or "<root>" for p in error.bad)
-            warnings.warn(
-                f"invalid receipt {path}: {bad_paths}",
-                UserWarning,
-                stacklevel=2,
-            )
+            bad = ", ".join(".".join(map(str, part)) or "<root>" for part in error.bad)
+            warnings.warn(f"invalid receipt {path}: {bad}", UserWarning, stacklevel=2)
     return tuple(receipts)
 
 
 def merge_receipts(*groups: Iterable[RunReceipt]) -> tuple[RunReceipt, ...]:
-    """Merge staged receipts while preserving independent repetitions."""
+    """Merge staged receipts while preserving independent repetitions.
+
+    Args:
+      *groups: Receipt groups; a later receipt replaces an earlier one with the
+        same treatment and run id.
+
+    Returns:
+      receipts: One receipt per treatment and run id, in first-seen order.
+
+    """
     merged: dict[tuple[str | None, str], RunReceipt] = {}
     for group in groups:
         for receipt in group:

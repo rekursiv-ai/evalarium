@@ -1,69 +1,31 @@
 """Read-only benchmark summary and operator-guide tables.
 
 Generates factual markdown (or JSON) summaries directly from a benchmark's
-``benchmark.yaml``, ``provenance.yaml``, ``case_manifests``, and optional
-operator-local cache under ``REKURSIV_DATA_DIR``. It never downloads data.
+manifest, its provenance and case manifests, and the optional operator-local
+cache under ``REKURSIV_DATA_DIR``. It never downloads data.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Protocol, cast
 
 import argparse
 import json
 
-from treekle import to_plain
+from treekle import PlainTree, from_plain, to_plain
 
-from evalarium.benchmarks.core.acquisition import resolve_data_root
-from evalarium.benchmarks.core.definitions import (
+from evalarium.benchmarks.core.acquisition.cache import resolve_data_root
+from evalarium.benchmarks.core.definitions.loaders import (
     load_benchmark,
     load_case_manifest,
+    manifest_exists,
     read_manifest,
 )
 
 
-def _human_bytes(num_bytes: int | None) -> str:
-    if num_bytes is None:
-        return "not cached"
-    value = float(num_bytes)
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if value < 1024.0 or unit == "TB":
-            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-        value /= 1024.0
-    return f"{num_bytes} B"
-
-
-def _dir_size_bytes(path: Path) -> int | None:
-    if not path.is_dir():
-        return None
-    total = 0
-    for child in path.rglob("*"):
-        if child.is_file():
-            try:
-                total += child.stat().st_size
-            except OSError:
-                continue
-    return total
-
-
-def _cache_parts_from_acquisition(benchmark_yaml: Path) -> tuple[str, ...]:
-    """Extract relative cache path segments from ``acquisition.yaml`` / ``facts.json``."""
-    acq_path = benchmark_yaml.parent / "acquisition.json"
-    try:
-        _, data = read_manifest(acq_path)
-    except (FileNotFoundError, OSError, ValueError):
-        return ()
-    raw_cache = str(data.get("cache", "")).strip()
-    prefix = "${REKURSIV_DATA_DIR}/"
-    if raw_cache.startswith(prefix):
-        rel = raw_cache[len(prefix) :].strip("/")
-        return tuple(part for part in rel.split("/") if part)
-    return ()
-
-
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PanelSummary:
     """Summary row for one benchmark panel."""
 
@@ -73,17 +35,17 @@ class PanelSummary:
     phase: str
     cost_tier: str
     independent_unit: str
-    suite_counts: dict[str, int] = field(default_factory=dict)
+    suite_counts: dict[str, int] = field(default_factory=dict[str, int])
     source_dir: str | None = None
     cached_bytes: int | None = None
     native_scorer: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class SourceSummary:
     """Summary row for one benchmark provenance source."""
 
-    source_id: str
+    id: str
     kind: str
     name: str
     status: str
@@ -92,33 +54,41 @@ class SourceSummary:
     data_license: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkSummary:
     """Read-only summary across a benchmark and its panels."""
 
     name: str
-    version: str
-    status: str
+    version: str | None
+    status: str | None
     objective: str
     cache_root: str
-    suites: tuple[dict[str, Any], ...]
-    categories: tuple[dict[str, Any], ...]
+    suites: tuple[dict[str, PlainTree], ...]
+    categories: tuple[dict[str, PlainTree], ...]
     panels: tuple[PanelSummary, ...]
     sources: tuple[SourceSummary, ...]
 
-    def as_dict(self) -> dict[str, Any]:
-        """Serialize this summary to a JSON-safe dictionary."""
-        payload = to_plain(self, dialect="json", target=type(self))
-        assert isinstance(payload, dict)
-        # Preserve external schema key ``id`` (renamed from ``source_id``).
-        for source in payload.get("sources", ()):
-            if isinstance(source, dict) and "source_id" in source:
-                source["id"] = source.pop("source_id")
+    def as_dict(self) -> dict[str, PlainTree]:
+        """Serialize this summary to a JSON-safe dictionary.
+
+        Returns:
+          payload: Its schema, then its non-default fields by name.
+
+        """
+        payload = from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
         return {"schema": "rekursiv.benchmark_summary.v1", **payload}
 
     def to_markdown(self) -> str:
-        """Render this summary as a compact markdown report."""
-        lines: list[str] = [
+        """Render this summary as a compact markdown report.
+
+        Returns:
+          markdown: A panel table with suite case counts and cache sizes, then
+            a table of pinned sources.
+
+        """
+        suite_names = [str(suite["name"]) for suite in self.suites]
+        header = ["Panel", "Status", "Unit", "Cost", *suite_names, "Cached"]
+        lines = [
             f"## Benchmark Summary: `{self.name}` (v{self.version}, `{self.status}`)",
             "",
             self.objective.strip(),
@@ -126,59 +96,45 @@ class BenchmarkSummary:
             f"- **External cache root:** `{self.cache_root}`",
             f"- **Categories:** {len(self.categories)} | **Panels:** {len(self.panels)}",
             "",
+            "### Panels, Suites & Local Cache",
+            "",
+            _row(header),
+            _row(["---"] * len(header)),
         ]
-
-        suite_names = [s["name"] for s in self.suites]
-        header = ["Panel", "Status", "Unit", "Cost", *suite_names, "Cached"]
-        sep = ["---"] * len(header)
-        lines.extend(
-            [
-                "### Panels, Suites & Local Cache",
-                "",
-                "| " + " | ".join(header) + " |",
-                "| " + " | ".join(sep) + " |",
-            ],
-        )
-        totals = dict.fromkeys(suite_names, 0)
-        total_cached = 0
         for panel in self.panels:
-            row_counts = []
-            for s in suite_names:
-                c = panel.suite_counts.get(s, 0)
-                totals[s] += c
-                row_counts.append(str(c) if c else "—")
-            if panel.cached_bytes is not None:
-                total_cached += panel.cached_bytes
+            counts = [panel.suite_counts.get(name, 0) for name in suite_names]
             lines.append(
-                "| "
-                + " | ".join(
+                _row(
                     [
                         f"`{panel.identity}`",
                         f"`{panel.status}`",
                         f"`{panel.independent_unit}`",
                         panel.cost_tier,
-                        *row_counts,
+                        *(str(count) if count else "--" for count in counts),
                         _human_bytes(panel.cached_bytes),
                     ],
-                )
-                + " |",
+                ),
             )
-        lines.append(
-            "| "
-            + " | ".join(
-                [
-                    "**Total**",
-                    "",
-                    "",
-                    "",
-                    *(f"**{totals[s]}**" for s in suite_names),
-                    f"**{_human_bytes(total_cached)}**",
-                ],
-            )
-            + " |",
+        total_cached = sum(panel.cached_bytes or 0 for panel in self.panels)
+        totals = [
+            sum(panel.suite_counts.get(name, 0) for panel in self.panels)
+            for name in suite_names
+        ]
+        lines.extend(
+            [
+                _row(
+                    [
+                        "**Total**",
+                        "",
+                        "",
+                        "",
+                        *(f"**{total}**" for total in totals),
+                        f"**{_human_bytes(total_cached)}**",
+                    ],
+                ),
+                "",
+            ],
         )
-        lines.append("")
-
         if self.sources:
             lines.extend(
                 [
@@ -188,130 +144,183 @@ class BenchmarkSummary:
                     "|---|---|---|---|---|",
                 ],
             )
-            for s in self.sources:
-                rev = f"`{s.revision[:12]}`" if s.revision else "—"
-                lines.append(
-                    f"| `{s.source_id}` | `{s.status}` | {rev} | "
-                    f"{s.code_license or '—'} | {s.data_license or '—'} |",
-                )
-            lines.append("")
-
+            lines.extend(
+                f"| `{source.id}` | `{source.status}` | "
+                f"{f'`{source.revision[:12]}`' if source.revision else '--'} | "
+                f"{source.code_license or '--'} | {source.data_license or '--'} |"
+                for source in self.sources
+            )
         return "\n".join(lines).rstrip() + "\n"
 
 
 def summarize_benchmark(
-    benchmark_yaml: str | Path,
+    benchmark_manifest: Path,
     *,
     cache_root: Path | None = None,
 ) -> BenchmarkSummary:
-    """Build a read-only ``BenchmarkSummary`` without downloading anything."""
-    yaml_path = Path(benchmark_yaml).resolve()
-    package_root = yaml_path.parent
-    definition = load_benchmark(yaml_path)
+    """Summarize a benchmark without downloading anything.
 
+    Args:
+      benchmark_manifest: The benchmark manifest.
+      cache_root: Where its cached sources live; by default the cache its
+        ``acquisition.json`` names, else one named after the benchmark.
+
+    Returns:
+      summary: Its suites, categories, panels with case counts and cache
+        sizes, and provenance sources.
+
+    """
+    path = benchmark_manifest.resolve()
+    definition = load_benchmark(path)
     if cache_root is None:
-        parts = _cache_parts_from_acquisition(yaml_path)
-        cache_root = (
-            resolve_data_root(*parts) if parts else resolve_data_root(definition.name)
+        cache_root = resolve_data_root(
+            *(_cache_parts_from_acquisition(path) or (definition.name,)),
         )
-
-    suites = tuple(
-        {"name": s.name, "tier": s.tier, "protected": s.protected}
-        for s in definition.suites
-    )
-    categories = tuple(
-        {"name": c.name, "objective": c.objective} for c in definition.categories
-    )
-
     panels: list[PanelSummary] = []
     for panel in definition.panels:
         counts: dict[str, int] = {}
-        for rel_manifest in panel.case_manifests:
-            manifest_path = package_root / rel_manifest
-            if not manifest_path.is_file():
+        base = (panel.manifest_path or path).parent
+        for reference in panel.case_manifests:
+            manifest_path = (base / reference).resolve()
+            if not manifest_exists(manifest_path):
                 continue
-            case_manifest = load_case_manifest(manifest_path)
-            for src in case_manifest.sources:
-                if src.split:
-                    counts[src.split] = counts.get(src.split, 0) + int(
-                        src.expected_count or 0,
-                    )
+            for source in load_case_manifest(manifest_path).sources:
+                counts[source.split] = (
+                    counts.get(source.split, 0) + source.expected_count
+                )
         source_dir = str(panel.selection.get("source_dir", "")) or None
-        cached_bytes = _dir_size_bytes(cache_root / source_dir) if source_dir else None
+        native_scorer = panel.metadata.get("native_scorer")
         panels.append(
             PanelSummary(
                 identity=panel.identity,
                 category=panel.category or "",
                 status=str(panel.metadata.get("status", "active")),
                 phase=str(panel.metadata.get("phase", "")),
-                cost_tier=str(panel.metadata.get("cost_tier", "—")),
-                independent_unit=str(panel.selection.get("independent_unit", "—")),
+                cost_tier=str(panel.metadata.get("cost_tier", "--")),
+                independent_unit=str(panel.selection.get("independent_unit", "--")),
                 suite_counts=counts,
                 source_dir=source_dir,
-                cached_bytes=cached_bytes,
-                native_scorer=panel.metadata.get("native_scorer"),
+                cached_bytes=None
+                if source_dir is None
+                else _dir_size_bytes(cache_root / source_dir),
+                native_scorer=native_scorer if isinstance(native_scorer, str) else None,
             ),
         )
-
-    sources: list[SourceSummary] = []
-    _, raw_bench = read_manifest(yaml_path)
-    prov_rel = raw_bench.get("provenance_manifest")
-    if prov_rel:
-        prov_path = package_root / str(prov_rel)
-        try:
-            _, prov_data = read_manifest(prov_path)
-        except (FileNotFoundError, OSError, ValueError):
-            prov_data = {}
-        if prov_data:
-            for entry in prov_data.get("entries", ()):
-                kind = str(entry.get("kind", ""))
-                if kind == "category_definition":
-                    continue
-                meta = dict(entry.get("metadata") or {})
-                sources.append(
-                    SourceSummary(
-                        source_id=str(entry.get("id", "")),
-                        kind=kind,
-                        name=str(entry.get("name", "")),
-                        status=str(entry.get("status", "")),
-                        revision=entry.get("revision"),
-                        code_license=meta.get("code_license"),
-                        data_license=meta.get("data_license"),
-                    ),
-                )
-
     return BenchmarkSummary(
         name=definition.name,
         version=definition.version,
         status=definition.status,
         objective=definition.objective,
         cache_root=str(cache_root),
-        suites=suites,
-        categories=categories,
+        suites=tuple(
+            {"name": suite.name, "tier": suite.tier, "protected": suite.protected}
+            for suite in definition.suites
+        ),
+        categories=tuple(
+            {"name": category.name, "objective": category.objective}
+            for category in definition.categories
+        ),
         panels=tuple(panels),
-        sources=tuple(sources),
+        sources=tuple(
+            SourceSummary(
+                id=entry.id,
+                kind=entry.kind,
+                name=entry.name,
+                status=entry.status,
+                revision=entry.revision,
+                code_license=_text(entry.metadata.get("code_license")),
+                data_license=_text(entry.metadata.get("data_license")),
+            )
+            for entry in definition.provenance
+            if entry.kind != "category_definition"
+        ),
     )
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("benchmark_yaml", help="Path to benchmark.yaml")
+    """Print a benchmark's summary as markdown or JSON.
+
+    Args:
+      argv: Command-line arguments; the process's by default.
+
+    Returns:
+      status: The process exit code.
+
+    """
+    parser = argparse.ArgumentParser(description=(__doc__ or "").strip())
+    _add_arguments(parser)
+    flags = cast("Flags", parser.parse_args(argv))
+    summary = summarize_benchmark(flags.benchmark_manifest)
+    text = (
+        json.dumps(summary.as_dict(), indent=2) + "\n"
+        if flags.json
+        else summary.to_markdown()
+    )
+    print(text, end="")  # noqa: T201 -- The CLI writes its report to stdout.
+    return 0
+
+
+class Flags(Protocol):
+    """Parsed command-line flags."""
+
+    benchmark_manifest: Path
+    json: bool
+
+
+def _add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Register flags on ``parser``."""
+    parser.add_argument(
+        "benchmark_manifest",
+        type=Path,
+        help="Path to the benchmark manifest.",
+    )
     parser.add_argument(
         "--json",
         action="store_true",
         help="Emit JSON instead of markdown.",
     )
-    args = parser.parse_args(argv)
 
-    summary = summarize_benchmark(args.benchmark_yaml)
-    if args.json:
-        print(json.dumps(summary.as_dict(), indent=2))  # noqa: T201 -- CLI stdout
-    else:
-        print(summary.to_markdown(), end="")  # noqa: T201 -- CLI stdout
-    return 0
+
+def _row(cells: list[str]) -> str:
+    """Return one markdown table row."""
+    return "| " + " | ".join(cells) + " |"
+
+
+def _human_bytes(num_bytes: int | None) -> str:
+    """Return a byte count in the largest unit under 1024, or ``not cached``."""
+    if num_bytes is None:
+        return "not cached"
+    value = float(num_bytes)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024.0:
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024.0
+    return f"{value:.1f} TB"
+
+
+def _text(value: PlainTree | None) -> str | None:
+    """Return a metadata value that is text, else ``None``."""
+    return value if isinstance(value, str) else None
+
+
+def _dir_size_bytes(path: Path) -> int | None:
+    """Return the total size of the files under a directory, if it exists."""
+    if not path.is_dir():
+        return None
+    return sum(child.stat().st_size for child in path.rglob("*") if child.is_file())
+
+
+def _cache_parts_from_acquisition(benchmark_manifest: Path) -> tuple[str, ...]:
+    """Return the cache path segments the sibling ``acquisition.json`` names."""
+    try:
+        _, data = read_manifest(benchmark_manifest.parent / "acquisition.json")
+    except (OSError, ValueError):
+        return ()
+    cache = str(data.get("cache", "")).strip()
+    prefix = "${REKURSIV_DATA_DIR}/"
+    if not cache.startswith(prefix):
+        return ()
+    return tuple(part for part in cache.removeprefix(prefix).split("/") if part)
 
 
 __all__ = ["BenchmarkSummary", "PanelSummary", "SourceSummary", "summarize_benchmark"]
-
-if __name__ == "__main__":
-    raise SystemExit(main())

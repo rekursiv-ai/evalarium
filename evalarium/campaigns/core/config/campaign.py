@@ -48,10 +48,12 @@ class Campaign:
 
     def __init__(self, config: Config) -> None:
         if not config.name.strip() or not config.description.strip():
-            raise ValueError("campaign name and description must not be empty")
+            raise ValueError(
+                "campaign name and description must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if not config.substrate_owner.strip() or not config.substrate_factory.strip():
             raise ValueError(
-                "campaign substrate_owner and substrate_factory must not be empty",
+                "campaign substrate_owner and substrate_factory must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         self.config = config
         self.name = config.name
@@ -81,7 +83,9 @@ class PromptBlock:
 
     def __init__(self, config: Config) -> None:
         if not config.id.strip():
-            raise ValueError("prompt block id must not be empty")
+            raise ValueError(
+                "prompt block id must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if config.kind not in {
             "policy",
             "topology",
@@ -91,7 +95,9 @@ class PromptBlock:
         }:
             raise ValueError(f"unsupported prompt block kind: {config.kind!r}")
         if config.path is None:
-            raise ValueError("prompt block path must be set")
+            raise ValueError(
+                "prompt block path must be set",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.id = config.id
         self.kind = config.kind
         self.path = config.path
@@ -106,7 +112,9 @@ class PromptProfile:
         name: str = ""
         """Logical profile identifier."""
 
-        blocks: MutableSequence[Makeable[PromptBlock]] = field(default_factory=list)
+        blocks: MutableSequence[Makeable[PromptBlock]] = field(
+            default_factory=list[Makeable[PromptBlock]],
+        )
         """Ordered prompt blocks composed into the rendered prompt."""
 
     def __init__(self, config: Config) -> None:

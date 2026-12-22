@@ -1,73 +1,225 @@
-from pathlib import Path
+from __future__ import annotations
 
-from evalarium.benchmarks.core import load_benchmark
-from evalarium.benchmarks.core.acquisition import (
+from typing import TYPE_CHECKING
+
+import hashlib
+
+import pytest
+
+from evalarium.benchmarks.core.acquisition.cache import (
+    AcquisitionSource,
     CacheAsset,
+    CacheVerification,
     resolve_data_root,
+    sha256,
     summarize_verifications,
     verify_cache_asset,
 )
+from evalarium.lib.userdirs import cache_dir
 
 
-def test_resolve_data_root_uses_env_and_default(monkeypatch, tmp_path: Path) -> None:
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+_HELLO = hashlib.sha256(b"hello").hexdigest()
+
+
+def test_the_data_root_variable_wins(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     monkeypatch.setenv("REKURSIV_DATA_DIR", str(tmp_path))
+
+    assert resolve_data_root("a", "b") == (tmp_path / "a" / "b").resolve()
+
+
+def test_the_data_root_defaults_to_the_user_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("REKURSIV_DATA_DIR", "")
+
     assert (
-        resolve_data_root("wesearch", "retrieval")
-        == (tmp_path / "wesearch" / "retrieval").resolve()
-    )
-
-    monkeypatch.delenv("REKURSIV_DATA_DIR", raising=False)
-    assert (
-        resolve_data_root("sagent", "pruning")
-        == (Path.home() / ".cache" / "rekursiv" / "sagent" / "pruning").resolve()
+        resolve_data_root("a")
+        == (cache_dir() / "rekursiv-ai" / "evalarium" / "a").resolve()
     )
 
 
-def test_summarize_verifications_counts_statuses(tmp_path: Path) -> None:
-    present = tmp_path / "ok.txt"
-    present.write_text("hello", encoding="utf-8")
-    summary = summarize_verifications(
-        [
-            verify_cache_asset(CacheAsset(name="present", path=present)),
-            verify_cache_asset(
-                CacheAsset(name="missing", path=tmp_path / "missing.txt"),
-            ),
-        ],
+def test_sha256_hashes_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "f"
+    path.write_bytes(b"hello")
+
+    assert sha256(path) == _HELLO
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"owner": " "}, "owner, name, and uri"),
+        ({"name": " "}, "owner, name, and uri"),
+        ({"uri": " "}, "owner, name, and uri"),
+        ({"digest": "ab"}, "SHA-256"),
+        ({"revision": " "}, "revision must not be empty"),
+    ],
+)
+def test_an_acquisition_source_rejects_bad_fields(
+    fields: dict[str, str],
+    message: str,
+) -> None:
+    valid = {"owner": "o", "name": "n", "uri": "u"}
+
+    with pytest.raises(ValueError, match=message):
+        AcquisitionSource(**{**valid, **fields})
+
+
+def test_an_acquisition_source_keeps_valid_fields() -> None:
+    source = AcquisitionSource(
+        owner="o",
+        name="n",
+        uri="u",
+        digest=_HELLO,
+        revision="r",
     )
-    assert summary["available"] == 1
-    assert summary["missing"] == 1
-    assert summary["mismatch"] == 0
+
+    assert (source.digest, source.revision, source.kind) == (_HELLO, "r", "dataset")
+
+
+@pytest.mark.parametrize(
+    ("name", "digest", "expected_bytes", "message"),
+    [
+        (" ", None, None, "name must not be empty"),
+        ("n", "ab", None, "SHA-256"),
+        ("n", None, -1, "must not be negative"),
+    ],
+)
+def test_a_cache_asset_rejects_bad_fields(
+    tmp_path: Path,
+    name: str,
+    digest: str | None,
+    expected_bytes: int | None,
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        CacheAsset(
+            name=name,
+            path=tmp_path,
+            digest=digest,
+            expected_bytes=expected_bytes,
+        )
+
+
+def test_a_missing_asset_is_missing(tmp_path: Path) -> None:
+    verification = verify_cache_asset(CacheAsset(name="a", path=tmp_path / "x"))
+
+    assert verification == CacheVerification(
+        name="a",
+        status="missing",
+        path=tmp_path / "x",
+        reason="asset does not exist",
+    )
+
+
+def test_a_directory_is_a_mismatch(tmp_path: Path) -> None:
+    verification = verify_cache_asset(CacheAsset(name="a", path=tmp_path))
+
+    assert (verification.status, verification.reason) == (
+        "mismatch",
+        "asset is not a file",
+    )
+
+
+@pytest.mark.parametrize(
+    ("digest", "expected_bytes", "status", "reason"),
+    [
+        (None, None, "available", None),
+        (_HELLO.upper(), 5, "available", None),
+        (_HELLO, 4, "mismatch", "byte count 5 != expected 4"),
+        ("0" * 64, 5, "mismatch", "SHA-256 digest does not match"),
+    ],
+)
+def test_a_file_is_checked_against_its_size_and_digest(
+    tmp_path: Path,
+    digest: str | None,
+    expected_bytes: int | None,
+    status: str,
+    reason: str | None,
+) -> None:
+    path = tmp_path / "f"
+    path.write_bytes(b"hello")
+
+    verification = verify_cache_asset(
+        CacheAsset(name="a", path=path, digest=digest, expected_bytes=expected_bytes),
+    )
+
+    assert verification.status == status
+    assert (verification.observed_digest, verification.observed_bytes) == (_HELLO, 5)
+    if reason is None:
+        assert verification.reason is None
+    else:
+        assert verification.reason is not None
+        assert verification.reason.startswith(reason)
+
+
+def test_a_summary_counts_each_status(tmp_path: Path) -> None:
+    present = CacheVerification(
+        name="p",
+        status="available",
+        path=tmp_path,
+        observed_digest=_HELLO,
+        observed_bytes=5,
+    )
+    missing = CacheVerification(
+        name="m",
+        status="missing",
+        path=tmp_path,
+        reason="gone",
+    )
+    bad = CacheVerification(name="b", status="mismatch", path=tmp_path)
+
+    summary = summarize_verifications([present, missing, bad, bad])
+
+    assert summary["assets"][:2] == [
+        {
+            "name": "p",
+            "status": "available",
+            "path": str(tmp_path),
+            "observed_digest": _HELLO,
+            "observed_bytes": 5,
+            "reason": None,
+        },
+        {
+            "name": "m",
+            "status": "missing",
+            "path": str(tmp_path),
+            "observed_digest": None,
+            "observed_bytes": None,
+            "reason": "gone",
+        },
+    ]
+    assert (summary["available"], summary["missing"], summary["mismatch"]) == (1, 1, 2)
     assert summary["complete"] is False
 
 
-def test_load_benchmark_supports_top_level_panel_manifest_ref(tmp_path: Path) -> None:
-    import json
+@pytest.mark.parametrize(
+    ("statuses", "complete"),
+    [((), False), (("available",), True), (("available", "missing"), False)],
+)
+def test_a_summary_is_complete_only_when_every_asset_is_available(
+    tmp_path: Path,
+    statuses: tuple[str, ...],
+    complete: bool,
+) -> None:
+    results = [
+        CacheVerification(name="a", status="available", path=tmp_path)
+        if status == "available"
+        else CacheVerification(name="a", status="missing", path=tmp_path)
+        for status in statuses
+    ]
 
-    panel_dir = tmp_path / "panels" / "sample"
-    panel_dir.mkdir(parents=True)
-    (panel_dir / "panel.json").write_text(
-        json.dumps(
-            {
-                "schema": "rekursiv.benchmark_panel.v1",
-                "name": "sample",
-                "objective": "Test panel loaded via manifest reference.",
-            },
-        ),
-        encoding="utf-8",
-    )
-    benchmark_path = tmp_path / "benchmark.json"
-    benchmark_path.write_text(
-        json.dumps(
-            {
-                "schema": "rekursiv.benchmark.v1",
-                "name": "flat-example",
-                "objective": "Test top-level panel manifest references.",
-                "panels": [{"manifest": "panels/sample/panel.json"}],
-            },
-        ),
-        encoding="utf-8",
-    )
+    assert summarize_verifications(results)["complete"] is complete
 
-    benchmark = load_benchmark(benchmark_path)
-    assert [panel.name for panel in benchmark.panels] == ["sample"]
-    assert benchmark.panels[0].identity == "sample"
+
+if __name__ == "__main__":
+    from evalarium.lib.testing.runner import test_main
+
+    test_main(__file__)

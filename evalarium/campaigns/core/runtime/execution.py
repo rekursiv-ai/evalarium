@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TextIO
+from typing import IO, TextIO, cast
 
+import contextlib
 import os
 import selectors
 import signal
@@ -20,10 +21,7 @@ from evalarium.campaigns.core.adapters.priml import (
 )
 
 
-__all__ = ["NativeRunOptions", "run", "run_native"]
-
-
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class NativeRunOptions:
     """Inputs needed to invoke one native PriML experiment."""
 
@@ -36,7 +34,21 @@ class NativeRunOptions:
 
 
 def run_native(options: NativeRunOptions) -> NativeRunArtifacts:
-    """Run PriML through its public launcher and preserve native artifacts."""
+    """Run PriML through its public launcher and preserve native artifacts.
+
+    Args:
+      options: The experiment, interpreter, output folder, and limits.
+
+    Returns:
+      artifacts: The run's log, and the config, metrics, results, and
+        checkpoints it wrote.
+
+    Raises:
+      RuntimeError: If ``priml_source`` is not a PriML checkout.
+      subprocess.CalledProcessError: If the launcher fails.
+      subprocess.TimeoutExpired: If the launcher outlives the timeout.
+
+    """
     output_dir = options.output_dir.expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=False)
     environment = dict(options.environment or os.environ)
@@ -47,44 +59,30 @@ def run_native(options: NativeRunOptions) -> NativeRunArtifacts:
         environment["PYTHONPATH"] = os.pathsep.join(
             filter(None, (str(source), environment.get("PYTHONPATH", ""))),
         )
-
-    command = build_native_command(options.python, options.experiment)
     log_path = output_dir / "priml.log"
     with log_path.open("w", encoding="utf-8") as log:
         _run_logged(
-            command,
+            build_native_command(options.python, options.experiment),
             env=environment,
             log=log,
             timeout_seconds=options.timeout_seconds,
         )
-
     return NativeRunArtifacts(
         run_dir=output_dir,
         log=log_path,
-        config=_first_file(output_dir, "config.json"),
-        metrics=_first_file(output_dir, "metrics.json"),
-        results=_first_file(output_dir, "results.json"),
-        checkpoints=_first_directory(output_dir, "checkpoints"),
+        config=_first(output_dir, "config.json", directory=False),
+        metrics=_first(output_dir, "metrics.json", directory=False),
+        results=_first(output_dir, "results.json", directory=False),
+        checkpoints=_first(output_dir, "checkpoints", directory=True),
     )
 
 
-def run(options: NativeRunOptions) -> NativeRunArtifacts:
-    """Canonical execution entry point; delegates to PriML unchanged."""
-    return run_native(options)
-
-
-def _first_file(root: Path, name: str) -> Path | None:
-    direct = root / name
-    if direct.is_file():
-        return direct
-    return next((path for path in root.rglob(name) if path.is_file()), None)
-
-
-def _first_directory(root: Path, name: str) -> Path | None:
-    direct = root / name
-    if direct.is_dir():
-        return direct
-    return next((path for path in root.rglob(name) if path.is_dir()), None)
+def _first(root: Path, name: str, *, directory: bool) -> Path | None:
+    """Return ``root/name``, else the first match below it, of the given kind."""
+    for path in (root / name, *root.rglob(name)):
+        if path.is_dir() if directory else path.is_file():
+            return path
+    return None
 
 
 def _run_logged(
@@ -94,56 +92,53 @@ def _run_logged(
     log: TextIO,
     timeout_seconds: float,
 ) -> None:
+    """Run ``command``, copying its output to ``log``, within the timeout."""
     log.write(f"$ {' '.join(command)}\n")
     log.flush()
     started = time.monotonic()
-    process = subprocess.Popen(  # noqa: S603 -- validated native command
+    process = subprocess.Popen(  # noqa: S603 -- The command is the PriML launcher's own argv.
         command,
         env=dict(env),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,
     )
-    assert process.stdout is not None
+    stdout = cast("IO[bytes]", process.stdout)
     selector = selectors.DefaultSelector()
-    selector.register(process.stdout, selectors.EVENT_READ)
+    selector.register(stdout, selectors.EVENT_READ)
     try:
-        while True:
-            elapsed = time.monotonic() - started
-            if elapsed >= timeout_seconds:
-                _terminate(process)
+        while selector.get_map():
+            remaining = timeout_seconds - (time.monotonic() - started)
+            if remaining <= 0:
                 raise subprocess.TimeoutExpired(command, timeout_seconds)
-            for key, _ in selector.select(timeout=min(1.0, timeout_seconds - elapsed)):
-                chunk = os.read(key.fd, 4096)
-                if not chunk:
-                    selector.unregister(key.fileobj)
-                    continue
-                log.write(chunk.decode("utf-8", errors="replace"))
-                log.flush()
-            return_code = process.poll()
-            if return_code is not None:
-                while True:
-                    chunk = os.read(process.stdout.fileno(), 4096)
-                    if not chunk:
-                        break
+            for key, _ in selector.select(timeout=min(1.0, remaining)):
+                if chunk := os.read(key.fd, 4096):
                     log.write(chunk.decode("utf-8", errors="replace"))
                     log.flush()
-                if return_code:
-                    raise subprocess.CalledProcessError(return_code, command)
-                return
+                else:
+                    selector.unregister(key.fileobj)
+        return_code = process.wait(
+            timeout=max(0.0, timeout_seconds - (time.monotonic() - started)),
+        )
     finally:
         selector.close()
-        if process.poll() is None:
-            _terminate(process)
+        _terminate(process)
+    if return_code:
+        raise subprocess.CalledProcessError(return_code, command)
 
 
-def _terminate(process: subprocess.Popen[bytes]) -> None:
+def _terminate(process: subprocess.Popen[bytes], *, grace_seconds: float = 5.0) -> None:
+    """Stop a still-running process group: politely, then by force."""
     if process.poll() is not None:
         return
-    try:
+    with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGTERM)
-        process.wait(timeout=5)
-    except (ProcessLookupError, subprocess.TimeoutExpired):
-        if process.poll() is None:
+    try:
+        process.wait(timeout=grace_seconds)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+        process.wait()
+
+
+__all__ = ["NativeRunOptions", "run_native"]

@@ -7,7 +7,7 @@ does not duplicate KnowOp's scheduler, job records, or log semantics.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,15 +16,10 @@ import re
 import subprocess
 import time
 
-from .knowop import KnowOpDeploymentError
+from evalarium.campaigns.core.adapters.knowop import KnowOpDeploymentError
 
 
-_JOB_ID = re.compile(r"(?:job\s*:\s*)?(\d+)\b", re.IGNORECASE)
-_STATE = re.compile(r"^state:\s*(\w+)", re.IGNORECASE | re.MULTILINE)
-_TERMINAL = {"completed", "failed", "cancelled", "canceled"}
-
-
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class KnowOpGpuPreflightSpec:
     """Native inputs for a minimal scheduler/image check."""
 
@@ -40,7 +35,7 @@ class KnowOpGpuPreflightSpec:
     poll_seconds: float = 1.0
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class KnowOpGpuPreflightResult:
     """Evidence returned by the native smoke job."""
 
@@ -50,12 +45,27 @@ class KnowOpGpuPreflightResult:
     logs: str
 
 
-def run_knowop_gpu_preflight(spec: KnowOpGpuPreflightSpec) -> KnowOpGpuPreflightResult:
+def run_knowop_gpu_preflight(
+    spec: KnowOpGpuPreflightSpec,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+) -> KnowOpGpuPreflightResult:
     """Submit and drain a minimal native GPU job before campaign launch.
 
-    No node is selected here: KnowOp's scheduler is the authority.  A failed
-    smoke job is a deployment error, not a campaign result, and includes the
-    native status/log text for durable recording by the caller.
+    No node is selected here: KnowOp's scheduler is the authority.
+
+    Args:
+      spec: The job's resources and the KnowOp profile to submit it with.
+      sleep: Waits between status checks.
+
+    Returns:
+      result: The completed job's id, status, and logs.
+
+    Raises:
+      ValueError: If a resource or timeout is not positive.
+      KnowOpDeploymentError: If submission fails, or the job does not complete
+        in time; it carries KnowOp's status and log text for the caller.
+
     """
     if spec.gpus < 1:
         raise ValueError("gpus must be at least one")
@@ -63,88 +73,79 @@ def run_knowop_gpu_preflight(spec: KnowOpGpuPreflightSpec) -> KnowOpGpuPreflight
         raise ValueError("minutes must be at least one")
     if spec.timeout_seconds <= 0 or spec.poll_seconds <= 0:
         raise ValueError("preflight timeouts must be positive")
-
-    environment = dict(os.environ if spec.environment is None else spec.environment)
-    command = [str(spec.knowop)]
-    if spec.profile:
-        command.extend(("--profile", spec.profile))
-    command.extend(
-        (
-            "job",
-            "submit",
-            "--gpus",
-            str(spec.gpus),
-            "--minutes",
-            str(spec.minutes),
-            "--label",
-            spec.label,
-        ),
-    )
+    submit = ["job", "submit", "--gpus", str(spec.gpus), "--minutes", str(spec.minutes)]
+    submit.extend(("--label", spec.label))
     if spec.campaign:
-        command.extend(("--campaign", spec.campaign))
-    command.extend(("--", "true"))
-    submitted = subprocess.run(  # noqa: S603 -- validated KnowOp CLI
-        command,
-        cwd=str(spec.cwd) if spec.cwd else None,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=min(spec.timeout_seconds, 30.0),
-    )
+        submit.extend(("--campaign", spec.campaign))
+    submitted = _run(spec, (*submit, "--", "true"))
     output = submitted.stdout + submitted.stderr
     if submitted.returncode:
         raise KnowOpDeploymentError(
             f"KnowOp GPU preflight submission failed: {output.strip()}",
         )
-    match = _JOB_ID.search(output)
-    if match is None:
+    found = re.search(r"(?:job\s*:\s*)?(\d+)\b", output, re.IGNORECASE)
+    if found is None:
         raise KnowOpDeploymentError(
             f"KnowOp GPU preflight returned no job id: {output.strip()}",
         )
-    job_id = int(match.group(1))
-
-    deadline = time.monotonic() + spec.timeout_seconds
-    status_output = ""
-    state = "unknown"
-    while time.monotonic() < deadline:
-        status = _run_readonly(spec, ("job", "status", str(job_id)))
-        status_output = status
-        found = _STATE.search(status)
-        state = found.group(1).lower() if found else "unknown"
-        if state in _TERMINAL:
-            break
-        time.sleep(spec.poll_seconds)
-    else:
-        raise KnowOpDeploymentError(
-            f"KnowOp GPU preflight job {job_id} did not reach terminal state: "
-            f"{status_output.strip()}",
-        )
-
-    logs = _run_readonly(spec, ("job", "logs", str(job_id)))
+    job_id = int(found.group(1))
+    status, state = _await_terminal(spec, job_id, sleep=sleep)
+    logs = _output(_run(spec, ("job", "logs", str(job_id))))
     if state != "completed":
         raise KnowOpDeploymentError(
             f"KnowOp GPU preflight job {job_id} ended {state}: "
-            f"{status_output.strip()}\n{logs.strip()}",
+            f"{status.strip()}\n{logs.strip()}",
         )
-    return KnowOpGpuPreflightResult(job_id, state, status_output, logs)
+    return KnowOpGpuPreflightResult(
+        job_id=job_id,
+        state=state,
+        output=status,
+        logs=logs,
+    )
 
 
-def _run_readonly(spec: KnowOpGpuPreflightSpec, args: tuple[str, ...]) -> str:
-    command = [str(spec.knowop)]
-    if spec.profile:
-        command.extend(("--profile", spec.profile))
-    command.extend(args)
-    result = subprocess.run(  # noqa: S603 -- validated KnowOp CLI
-        command,
-        cwd=str(spec.cwd) if spec.cwd else None,
+def _await_terminal(
+    spec: KnowOpGpuPreflightSpec,
+    job_id: int,
+    *,
+    sleep: Callable[[float], None],
+) -> tuple[str, str]:
+    """Poll a job's status until it ends; return the status text and state."""
+    deadline = time.monotonic() + spec.timeout_seconds
+    status = ""
+    while time.monotonic() < deadline:
+        status = _output(_run(spec, ("job", "status", str(job_id))))
+        found = re.search(r"^state:\s*(\w+)", status, re.IGNORECASE | re.MULTILINE)
+        state = found.group(1).lower() if found else "unknown"
+        if state in {"completed", "failed", "cancelled", "canceled"}:
+            return status, state
+        sleep(spec.poll_seconds)
+    raise KnowOpDeploymentError(
+        f"KnowOp GPU preflight job {job_id} did not reach terminal state: "
+        f"{status.strip()}",
+    )
+
+
+def _run(
+    spec: KnowOpGpuPreflightSpec,
+    args: tuple[str, ...],
+) -> subprocess.CompletedProcess[str]:
+    """Run one KnowOp command with the spec's profile, folder, and environment."""
+    profile = ("--profile", spec.profile) if spec.profile else ()
+    return subprocess.run(  # noqa: S603 -- The argv is the KnowOp CLI's own.
+        [str(spec.knowop), *profile, *args],
+        cwd=spec.cwd,
         env=dict(os.environ if spec.environment is None else spec.environment),
         capture_output=True,
         text=True,
         check=False,
         timeout=min(spec.timeout_seconds, 30.0),
     )
-    return result.stdout + result.stderr
+
+
+def _output(completed: subprocess.CompletedProcess[str]) -> str:
+    """Return a command's combined output."""
+    return completed.stdout + completed.stderr
 
 
 __all__ = [

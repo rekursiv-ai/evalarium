@@ -16,24 +16,13 @@ import subprocess
 from evalarium.campaigns.core.evidence.references import FactoryReference
 
 
-__all__ = [
-    "NativeExperimentRef",
-    "NativeRunArtifacts",
-    "build_native_command",
-    "validate_native_factory",
-]
-
-
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class NativeExperimentRef:
     """A PriML-owned factory plus typed Configgle overrides.
 
     The factory is stored in Rekursiv's ``module:attribute`` form so manifests
-    can be read without importing PriML.  PriML's CLI uses dotted references;
-    :func:`build_native_command` performs that mechanical conversion at launch.
-
-    Rekursiv needs this small reference because campaigns select native
-    experiments declaratively. PriML still owns the factory, config, and
+    can be read without importing PriML; ``build_native_command`` converts it to
+    PriML's dotted form at launch. PriML still owns the factory, config, and
     override behavior; this class only carries the selection to the adapter.
     """
 
@@ -43,20 +32,19 @@ class NativeExperimentRef:
     def cli_factory(self) -> str:
         """Return the dotted factory syntax accepted by ``python -m priml``.
 
-        Rekursiv stores ``module:attribute`` because that is unambiguous in a
-        manifest; PriML's public CLI requires ``module.attribute``. This is
-        only that format translation, not PriML factory logic.
+        Returns:
+          factory: ``module.attribute``.
+
         """
         return self.factory.name.replace(":", ".", 1)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class NativeRunArtifacts:
     """References to artifacts emitted by PriML, not a second result model.
 
-    Rekursiv needs a stable way to put native files into its receipt. PriML
-    remains responsible for creating and defining these files; this class only
-    points at files the campaign runner found.
+    PriML creates and defines these files; this class only points at the files
+    the campaign runner found, so a receipt can name them.
     """
 
     run_dir: Path
@@ -70,9 +58,13 @@ class NativeRunArtifacts:
 def build_native_command(python: Path, experiment: NativeExperimentRef) -> list[str]:
     """Build PriML's public launcher command without executing it.
 
-    Rekursiv needs this bridge because its treatment overrides are already
-    resolved in a campaign, while PriML accepts them as repeated CLI flags.
-    The native PriML launcher still parses and applies the flags.
+    Args:
+      python: The interpreter with PriML installed.
+      experiment: The factory and its overrides.
+
+    Returns:
+      command: ``python -m priml FACTORY`` with one ``--override`` per override.
+
     """
     command = [str(python), "-m", "priml", experiment.cli_factory()]
     for override in experiment.overrides:
@@ -86,21 +78,27 @@ def validate_native_factory(
     *,
     source: Path | None = None,
 ) -> None:
-    """Validate the declared PriML factory before allocating native work.
+    """Check that the declared PriML factory imports, before allocating work.
 
-    Rekursiv needs this early check so a missing selected factory is reported
-    before it creates the run directory. PriML remains the owner of full
-    factory validation: this check only imports the declared symbol through
-    the selected interpreter; it does not construct a second experiment
-    configuration or run the experiment.
+    Only the declared symbol is imported through the selected interpreter; the
+    experiment is neither configured nor run, and PriML still owns full factory
+    validation.
+
+    Args:
+      python: The interpreter with PriML installed.
+      experiment: The factory to import.
+      source: A PriML checkout to import from, put first on ``PYTHONPATH``.
+
+    Raises:
+      RuntimeError: If the interpreter cannot run or the factory does not import.
+
     """
     environment = dict(os.environ)
+    cwd = None
     if source is not None:
+        cwd = source.expanduser().resolve()
         environment["PYTHONPATH"] = os.pathsep.join(
-            filter(
-                None,
-                (str(source.expanduser().resolve()), environment.get("PYTHONPATH", "")),
-            ),
+            filter(None, (str(cwd), environment.get("PYTHONPATH", ""))),
         )
     module, _, attribute = experiment.factory.name.partition(":")
     code = (
@@ -109,20 +107,28 @@ def validate_native_factory(
         f"getattr(factory, {attribute!r})"
     )
     try:
-        subprocess.run(  # noqa: S603 -- validated Python interpreter
+        completed = subprocess.run(  # noqa: S603 -- The interpreter is the selected PriML one.
             [str(python), "-c", code],
-            cwd=str(source.expanduser().resolve()) if source else None,
+            cwd=cwd,
             env=environment,
-            check=True,
+            check=False,
             capture_output=True,
             text=True,
         )
-    except (OSError, subprocess.CalledProcessError) as error:
-        detail = (
-            error.stderr.strip()
-            if isinstance(error, subprocess.CalledProcessError)
-            else str(error)
-        )
+    except OSError as error:
         raise RuntimeError(
-            f"PriML factory {experiment.factory.name!r} is not importable: {detail}",
+            f"PriML factory {experiment.factory.name!r} is not importable: {error}",
         ) from error
+    if completed.returncode:
+        raise RuntimeError(
+            f"PriML factory {experiment.factory.name!r} is not importable: "
+            f"{completed.stderr.strip()}",
+        )
+
+
+__all__ = [
+    "NativeExperimentRef",
+    "NativeRunArtifacts",
+    "build_native_command",
+    "validate_native_factory",
+]

@@ -30,7 +30,6 @@ from evalarium.benchmarks.core.definitions.loaders import (
 )
 from evalarium.benchmarks.core.definitions.manifests import validate_case_lineage
 from evalarium.benchmarks.core.definitions.splits import (
-    SELECTION_SCHEMA_PREFIX,
     allocate_suites,
     ensure_suite_allowed,
     selection_key,
@@ -39,7 +38,6 @@ from evalarium.benchmarks.core.definitions.splits import (
 
 
 __all__ = [
-    "SELECTION_SCHEMA_PREFIX",
     "BenchmarkCase",
     "BenchmarkCategory",
     "BenchmarkComponent",

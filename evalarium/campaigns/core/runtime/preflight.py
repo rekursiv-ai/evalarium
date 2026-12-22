@@ -8,22 +8,50 @@ loopback Trackinizer URL unless the deployment explicitly arranged that.
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
+
+import tempfile
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 class DeploymentPreflightError(RuntimeError):
     """The selected native deployment cannot run this campaign safely."""
 
 
-def validate_knowop_topology(*, runtime: object, target: object | None) -> None:
+def validate_knowop_topology(
+    *,
+    values: Mapping[str, str],
+    session_environment: Mapping[str, str],
+    endpoint_url: str | None,
+) -> bool:
     """Reject remote launches that still point at local-only resources.
 
     KnowOp owns host placement and file transfer.  Rekursiv therefore does not
     copy a repository or invent a transport here; it fails before a model call
     when the operator has selected a remote host without declaring a host-side
     checkout, or when Sagent would be unable to reach the selected Trackinizer.
+
+    Args:
+      values: The runtime bindings: ``knowop_placement``, ``knowop_host``,
+        ``knowop_remote_cwd``, ``knowop_network_scope``, and
+        ``knowop_filesystem_scope``.
+      session_environment: The variables the remote session receives.
+      endpoint_url: The Trackinizer URL the session must reach, if any.
+
+    Returns:
+      remote: Whether the session runs on a KnowOp host rather than here.
+
+    Raises:
+      DeploymentPreflightError: If the placement is unknown, or a remote
+        session lacks a host or host-side checkout, or relies on a loopback URL
+        or local paths its declared scopes do not allow.
+
     """
-    values = runtime.values
     placement = values.get(
         "knowop_placement",
         "host" if values.get("knowop_host") else "current",
@@ -31,39 +59,31 @@ def validate_knowop_topology(*, runtime: object, target: object | None) -> None:
     if placement not in {"current", "host"}:
         raise DeploymentPreflightError("KnowOp placement must be 'current' or 'host'")
     if placement == "current":
-        return
-
-    host = values.get("knowop_host")
-    if not host:
+        return False
+    if not values.get("knowop_host"):
         raise DeploymentPreflightError(
             "KnowOp host placement requires an explicit host name",
         )
-
     if not values.get("knowop_remote_cwd"):
         raise DeploymentPreflightError(
             "remote KnowOp execution requires an explicit host-side cwd; "
             "stage the campaign on the host and set knowop_remote_cwd",
         )
-
-    endpoint_url = getattr(target, "endpoint_url", None)
-    url = endpoint_url() if callable(endpoint_url) else None
-    if url:
-        parsed = urlsplit(url)
-        if (
-            parsed.hostname in {"localhost", "127.0.0.1", "::1"}
-            and values.get("knowop_network_scope") != "loopback"
-        ):
-            raise DeploymentPreflightError(
-                "remote KnowOp execution cannot reach the Trackinizer loopback URL "
-                f"{url!r}; declare network_scope=loopback for a co-located target "
-                "or provide a routable URL",
-            )
-
-    session_environment = getattr(runtime, "session_environment", {})
+    if (
+        endpoint_url
+        and urlsplit(endpoint_url).hostname in {"localhost", "127.0.0.1", "::1"}
+        and values.get("knowop_network_scope") != "loopback"
+    ):
+        raise DeploymentPreflightError(
+            "remote KnowOp execution cannot reach the Trackinizer loopback URL "
+            f"{endpoint_url!r}; declare network_scope=loopback for a co-located "
+            "target or provide a routable URL",
+        )
+    local_roots = ("/home/", "/mnt/", str(Path(tempfile.gettempdir())) + "/")
     local_paths = [
         f"{name}={value}"
         for name, value in session_environment.items()
-        if isinstance(value, str) and value.startswith(("/home/", "/mnt/", "/tmp/"))  # noqa: S108 -- detecting operator local paths, not creating temp files
+        if value.startswith(local_roots)
     ]
     if local_paths and values.get("knowop_filesystem_scope") != "shared":
         raise DeploymentPreflightError(
@@ -72,6 +92,7 @@ def validate_knowop_topology(*, runtime: object, target: object | None) -> None:
             + "; declare filesystem_scope=shared only when the selected host "
             "really shares this filesystem",
         )
+    return True
 
 
 __all__ = ["DeploymentPreflightError", "validate_knowop_topology"]

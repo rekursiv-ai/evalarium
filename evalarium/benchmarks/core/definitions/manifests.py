@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from evalarium.benchmarks.core.definitions import (
@@ -13,16 +12,29 @@ from evalarium.benchmarks.core.definitions import (
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from evalarium.benchmarks.core.definitions.benchmark import BenchmarkDefinition
 
 
 def validate_case_lineage(benchmark_path: Path, benchmark: BenchmarkDefinition) -> None:
-    """Ensure every declared case-manifest provenance reference resolves."""
+    """Ensure every declared case-manifest provenance reference resolves.
+
+    Args:
+      benchmark_path: Benchmark manifest path; relative case manifests of a panel
+        with no manifest of its own resolve against its directory.
+      benchmark: The loaded benchmark.
+
+    Raises:
+      ValueError: If a case manifest cites provenance with no ``provenance.yaml``
+        above it, or cites an id that manifest does not declare.
+
+    """
     checked: set[Path] = set()
     for panel in benchmark.panels:
         for reference in panel.case_manifests:
-            origin = getattr(panel, "manifest_path", None)
-            base = origin.parent if isinstance(origin, Path) else benchmark_path.parent
+            origin = panel.manifest_path
+            base = origin.parent if origin is not None else benchmark_path.parent
             manifest_path = (base / reference).resolve()
             if manifest_path.name != "cases.json" or manifest_path in checked:
                 continue

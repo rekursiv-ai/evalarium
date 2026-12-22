@@ -8,18 +8,15 @@ existing native adapter calls (``campaigns.core.adapters.{priml,knowop,trackiniz
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
-from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
-import json
 import sys
 
 from configgle import Fig
+from treekle import PlainTree, json_loads
 
 from evalarium.campaigns.core.adapters.knowop import (
-    NATIVE_SESSION_ENVIRONMENT_CAPABILITY,
     KnowOpHostConnection,
     KnowOpRunSpec,
     run_knowop,
@@ -38,6 +35,8 @@ from evalarium.campaigns.core.runtime.results import ExecutionResult
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from evalarium.campaigns.core.config.campaign import Campaign
     from evalarium.campaigns.core.config.runtime import TrackinizerTarget
     from evalarium.evals.core import Evaluation, ExecutionPlan
@@ -48,21 +47,364 @@ def build_trackinizer_lifecycle(
 ) -> TrackinizerLifecycleAdapter:
     """Build the native TrackinizerLifecycleAdapter from a Configgle target."""
     return TrackinizerLifecycleAdapter(
-        target,
+        target=target,
         initial_export=target.config.initial_export,
         final_export=target.config.final_export,
     )
 
 
-def _read_metrics(path: Path | None) -> dict[str, Any]:
+class PriMLNativeExecutor:
+    """Execute an Evaluation's PriML substrate factory via PriML's CLI."""
+
+    class Config(Fig["PriMLNativeExecutor"]):
+        python: Path | None = None
+        """Python interpreter running PriML (None = current sys.executable)."""
+
+        priml_source: Path | None = None
+        """Optional local PriML source checkout."""
+
+        overrides: tuple[str, ...] = ()
+        """Native PriML Configgle overrides forwarded as --override KEY=VALUE."""
+
+        timeout_seconds: float | None = None
+        """Optional per-run timeout bounded by eval_run.budget (default 300s)."""
+
+    def __init__(self, config: Config) -> None:
+        self.config = config
+        self.python = config.python or Path(sys.executable)
+        self.priml_source = config.priml_source
+        self.overrides = config.overrides
+        self.timeout_seconds = config.timeout_seconds
+
+    def execute(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: ExecutionPlan | None = None,
+    ) -> ExecutionResult:
+        """Run the campaign's PriML factory through PriML's launcher.
+
+        Args:
+          eval_run: The evaluation; its campaign names the factory.
+          run_id: The run.
+          plan: The prepared plan; prepared here when not given.
+
+        Returns:
+          result: The run's artifacts and metrics, or why it failed.
+
+        Raises:
+          ValueError: If the evaluation has no campaign.
+
+        """
+        if eval_run.campaign is None:
+            raise ValueError("PriML execution requires an eval campaign")
+        resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
+        output_dir = resolved_plan.output_dir
+        raw_source = self.priml_source or eval_run.runtime.values.get("priml_source")
+        priml_source = Path(raw_source) if raw_source is not None else None
+        experiment = NativeExperimentRef(
+            factory=FactoryReference(
+                owner=eval_run.campaign.substrate_owner,
+                name=eval_run.campaign.substrate_factory,
+            ),
+            overrides=self.overrides,
+        )
+        try:
+            validate_native_factory(self.python, experiment, source=priml_source)
+            timeout = eval_run.budget.bounded_duration(self.timeout_seconds)
+            if timeout is None:
+                timeout = 300.0
+            environment = {**resolved_plan.launcher_env, **eval_run.runtime.values}
+            artifacts = run_native(
+                NativeRunOptions(
+                    experiment=experiment,
+                    python=self.python,
+                    output_dir=output_dir,
+                    timeout_seconds=timeout,
+                    environment=environment,
+                    priml_source=priml_source,
+                ),
+            )
+        except Exception as error:  # noqa: BLE001 -- Any native failure becomes a failed result.
+            return ExecutionResult(
+                status="failed",
+                failure_reason=f"{type(error).__name__}: {error}",
+                artifacts={"log": str(output_dir / "priml.log")},
+                run_id=run_id,
+            )
+
+        return ExecutionResult(
+            status="complete",
+            artifacts=_artifacts_to_dict(artifacts),
+            metrics=_read_metrics(artifacts.metrics),
+            native_revisions=dict(resolved_plan.native_revisions),
+            run_id=run_id,
+        )
+
+
+class KnowOpNativeExecutor:
+    """Submit an Evaluation to KnowOp using Configgle-native runtime settings."""
+
+    class Config(Fig["KnowOpNativeExecutor"]):
+        dry_run: bool = True
+        """Build the plan without submitting native work unless disabled."""
+
+        knowop: Path | None = None
+        """Path to the KnowOp CLI executable (None = runtime value 'knowop' or 'knowop')."""
+
+        submit_only: bool = False
+        """If True, return immediately after session submission."""
+
+        connection_check: bool | None = None
+        """Verify approved KnowOp host connectivity (None = inherit from KnowOpRuntime)."""
+
+        initial_prompt: str | None = None
+        """Optional first user task delivered through KnowOp's session relay."""
+
+        sagent_args: tuple[str, ...] = ()
+        """Additional opaque Sagent CLI args appended after runtime.sagent settings."""
+
+        cwd: Path | None = None
+        """Optional local working directory for KnowOp launcher."""
+
+    def __init__(self, config: Config) -> None:
+        self.config = config
+        self.dry_run = config.dry_run
+        self.knowop = config.knowop
+        self.submit_only = config.submit_only
+        self.connection_check = config.connection_check
+        self.initial_prompt = config.initial_prompt
+        self.sagent_args = tuple(config.sagent_args)
+        self.cwd = config.cwd
+
+    def execute(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: ExecutionPlan | None = None,
+    ) -> ExecutionResult:
+        """Submit the evaluation to KnowOp as a Sagent session.
+
+        Args:
+          eval_run: The evaluation.
+          run_id: The run.
+          plan: The prepared plan; prepared here when not given.
+
+        Returns:
+          result: The session and its artifacts; a ``dry_run`` result unless
+            submission is enabled; or why it failed.
+
+        Raises:
+          DeploymentPreflightError: If the placement cannot run this campaign.
+
+        """
+        if self.dry_run:
+            return ExecutionResult(
+                status="dry_run",
+                diagnostics={
+                    "note": "KnowOp submission disabled; set executor.dry_run=false to execute native work.",
+                    "treatment": eval_run.treatment.name,
+                },
+                run_id=run_id,
+            )
+        resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
+        knowop_cfg = eval_run.runtime.knowop.config
+        values = eval_run.runtime.values
+        knowop_exec = self.knowop or Path(values.get("knowop", "knowop"))
+        profile = knowop_cfg.profile or values.get("knowop_profile")
+        host = knowop_cfg.host or values.get("knowop_host")
+        remote_cwd = knowop_cfg.remote_cwd or values.get("knowop_remote_cwd")
+        check_connection = (
+            knowop_cfg.connection_check
+            if self.connection_check is None
+            else self.connection_check
+        )
+
+        target = resolved_plan.selected_target
+        session_environment = dict(resolved_plan.session_env)
+        if target is not None:
+            session_environment.update(target.execution_environment())
+            if target.graph:
+                session_environment.setdefault("TRACKINIZER_GRAPH", target.graph)
+
+        preflight_values = {
+            **values,
+            **({"knowop_host": host} if host else {}),
+            **({"knowop_remote_cwd": remote_cwd} if remote_cwd else {}),
+            **(
+                {"knowop_network_scope": knowop_cfg.network_scope}
+                if knowop_cfg.network_scope
+                else {}
+            ),
+            **(
+                {"knowop_filesystem_scope": knowop_cfg.filesystem_scope}
+                if knowop_cfg.filesystem_scope
+                else {}
+            ),
+        }
+        remote = validate_knowop_topology(
+            values=preflight_values,
+            session_environment=session_environment,
+            endpoint_url=None if target is None else target.endpoint_url(),
+        )
+
+        host_connection: KnowOpHostConnection | None = None
+        try:
+            environment = dict(resolved_plan.launcher_env)
+            if knowop_cfg.manage_host:
+                if not host or not profile:
+                    raise ValueError(  # noqa: TRY301 -- The handler below makes it a failed result.
+                        "managed KnowOp host requires knowop_host and knowop_profile",
+                    )
+                host_environment = dict(environment)
+                if target is not None:
+                    host_environment.update(target.secret_execution_environment())
+                    host_environment.update(target.execution_environment())
+                host_connection = KnowOpHostConnection.start(
+                    knowop=knowop_exec,
+                    profile=profile,
+                    host=host,
+                    environment=host_environment,
+                    log_path=resolved_plan.output_dir / "knowop-host.log",
+                    timeout_seconds=300.0,
+                )
+
+            if knowop_cfg.session_environment_mode == "native":
+                knowop_runtime = eval_run.runtime.native_runtimes.get("knowop")
+                if knowop_runtime is None:
+                    raise RuntimeError(  # noqa: TRY301 -- The handler below makes it a failed result.
+                        "native session environment requires a pinned KnowOp runtime",
+                    )
+                require_capabilities(
+                    knowop_runtime.config.capabilities,
+                    ("knowop.process_environment.v1",),
+                    owner="KnowOp",
+                )
+
+            native_time_limit = resolved_plan.timeout_seconds
+            wait_timeout = eval_run.budget.bounded_duration(
+                values.get("timeout_seconds"),
+            )
+            if wait_timeout is None and native_time_limit is not None:
+                wait_timeout = native_time_limit + knowop_cfg.shutdown_grace_seconds
+
+            target_values = target.execution_context() if target is not None else {}
+            system_prompt = _compose_knowop_system_prompt(
+                resolved_plan,
+                knowop_executable=knowop_exec,
+                knowop_profile=profile,
+                knowop_host=host if remote else None,
+                result_path=values.get("result_path"),
+                native_time_limit=native_time_limit,
+                target_values=target_values,
+                session_environment=session_environment,
+                session_environment_mode=knowop_cfg.session_environment_mode,
+            )
+
+            sagent_args = eval_run.sagent.as_cli_args() + self.sagent_args
+            trax_path = Path(values["trax"]) if values.get("trax") else None
+            cwd = self.cwd or (
+                Path(values["launcher_cwd"])
+                if values.get("launcher_cwd")
+                else (Path(values["cwd"]) if not remote and values.get("cwd") else None)
+            )
+            resolved_remote_cwd = remote_cwd or (
+                values["cwd"] if not remote and values.get("cwd") else None
+            )
+            wait = not self.submit_only and (
+                values.get("submit_only", "").strip().lower()
+                not in {"1", "true", "yes"}
+            )
+
+            result = run_knowop(
+                KnowOpRunSpec(
+                    knowop=knowop_exec,
+                    sagent_args=sagent_args,
+                    cwd=cwd,
+                    profile=profile,
+                    host=host if remote else None,
+                    check_connection=check_connection,
+                    remote_cwd=resolved_remote_cwd,
+                    environment=environment,
+                    session_environment=session_environment,
+                    session_environment_mode=knowop_cfg.session_environment_mode,
+                    system_prompt=system_prompt,
+                    initial_prompt=self.initial_prompt,
+                    session_name=(
+                        f"{eval_run.campaign.name if eval_run.campaign is not None else eval_run.name}"
+                        f"-{eval_run.treatment.name}-{run_id[:8]}"
+                    ),
+                    trax=trax_path,
+                    time_limit=_time_limit(native_time_limit),
+                    timeout_seconds=wait_timeout,
+                    wait=wait,
+                    log_path=resolved_plan.output_dir / "knowop.log",
+                ),
+            )
+        except Exception as error:  # noqa: BLE001 -- Any native failure becomes a failed result.
+            return ExecutionResult(
+                status="failed",
+                failure_reason=f"{type(error).__name__}: {error}",
+                run_id=run_id,
+            )
+        finally:
+            if host_connection is not None:
+                host_connection.stop()
+
+        if result.session_id is None:
+            return ExecutionResult(
+                status="failed",
+                failure_reason="KnowOp completed without returning a session id",
+                artifacts={"log": str(result.log_path)},
+                run_id=run_id,
+            )
+
+        artifacts: dict[str, PlainTree] = {"log": str(result.log_path)}
+        if resolved_plan.prompt_sha256 is not None:
+            artifacts["prompt_sha256"] = resolved_plan.prompt_sha256
+        if resolved_plan.prompt_sources:
+            artifacts["prompt_sources"] = list(resolved_plan.prompt_sources)
+        if resolved_plan.skill_sources:
+            artifacts["skill_sources"] = list(resolved_plan.skill_sources)
+        if values.get("result_path"):
+            artifacts["campaign_result"] = values["result_path"]
+
+        return ExecutionResult(
+            status=("complete" if result.waited else "submitted"),
+            native_ids={"knowop_session": result.session_id},
+            artifacts=artifacts,
+            diagnostics={"returncode": result.returncode, "waited": result.waited},
+            native_revisions=dict(resolved_plan.native_revisions),
+            run_id=run_id,
+        )
+
+
+__all__ = ["KnowOpNativeExecutor", "PriMLNativeExecutor", "build_trackinizer_lifecycle"]
+
+
+def _read_metrics(path: Path | None) -> dict[str, PlainTree]:
     """Preserve a native metrics object without defining its schema here."""
     if path is None:
         return {}
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json_loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return value if isinstance(value, dict) else {"native": value}
+    return dict(value) if isinstance(value, dict) else {"native": value}
+
+
+class _Input(TypedDict, total=False):
+    """One input of a campaign's input manifest."""
+
+    acquisition: str
+
+
+class _InputManifest(TypedDict, total=False):
+    """A campaign's input manifest: its inputs as a list or keyed by name."""
+
+    inputs: list[_Input] | dict[str, _Input]
 
 
 def _artifacts_to_dict(artifacts: NativeRunArtifacts) -> dict[str, str]:
@@ -96,22 +438,19 @@ def _declared_input_contract(campaign: Campaign | None) -> str:
     if manifest is None or not manifest.is_file():
         return ""
     paths = [manifest]
+    inputs: list[_Input] | dict[str, _Input]
     try:
-        data = json.loads(manifest.read_text(encoding="utf-8")) or {}
+        inputs = json_loads(manifest.read_text(encoding="utf-8"), _InputManifest).get(
+            "inputs",
+            [],
+        )
     except (OSError, ValueError):
-        data = {}
-    if isinstance(data, Mapping):
-        raw_inputs = data.get("inputs", {})
-        entries = raw_inputs.values() if isinstance(raw_inputs, Mapping) else raw_inputs
-        if isinstance(entries, (list, tuple)) or hasattr(entries, "__iter__"):
-            for value in entries:
-                if isinstance(value, Mapping) and isinstance(
-                    value.get("acquisition"),
-                    str,
-                ):
-                    candidate = (manifest.parent / value["acquisition"]).resolve()
-                    if candidate.is_file():
-                        paths.append(candidate)
+        inputs = []
+    for entry in inputs.values() if isinstance(inputs, dict) else inputs:
+        if "acquisition" in entry:
+            candidate = (manifest.parent / entry["acquisition"]).resolve()
+            if candidate.is_file():
+                paths.append(candidate)
     chunks: list[str] = []
     for path in dict.fromkeys(paths):
         try:
@@ -203,315 +542,3 @@ def _compose_knowop_system_prompt(
             f"{input_contract}\n",
         )
     return "".join(parts)
-
-
-class PriMLNativeExecutor:
-    """Execute an Evaluation's PriML substrate factory via PriML's CLI."""
-
-    class Config(Fig["PriMLNativeExecutor"]):
-        python: Path | None = None
-        """Python interpreter running PriML (None = current sys.executable)."""
-
-        priml_source: Path | None = None
-        """Optional local PriML source checkout."""
-
-        overrides: tuple[str, ...] = ()
-        """Native PriML Configgle overrides forwarded as --override KEY=VALUE."""
-
-        timeout_seconds: float | None = None
-        """Optional per-run timeout bounded by eval_run.budget (default 300s)."""
-
-    def __init__(self, config: Config) -> None:
-        self.config = config
-        self.python = config.python or Path(sys.executable)
-        self.priml_source = config.priml_source
-        self.overrides = config.overrides
-        self.timeout_seconds = config.timeout_seconds
-
-    def execute(
-        self,
-        eval_run: Evaluation,
-        *,
-        run_id: str,
-        plan: ExecutionPlan | None = None,
-    ) -> ExecutionResult:
-        """Execute the configured PriML factory and return an ExecutionResult."""
-        if eval_run.campaign is None:
-            raise ValueError("PriML execution requires an eval campaign")
-        resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
-        output_dir = resolved_plan.output_dir
-        raw_source = self.priml_source or eval_run.runtime.values.get("priml_source")
-        priml_source = Path(raw_source) if raw_source is not None else None
-        experiment = NativeExperimentRef(
-            factory=FactoryReference(
-                owner=eval_run.campaign.substrate_owner,
-                name=eval_run.campaign.substrate_factory,
-            ),
-            overrides=self.overrides,
-        )
-        try:
-            validate_native_factory(self.python, experiment, source=priml_source)
-            timeout = eval_run.budget.bounded_duration(self.timeout_seconds)
-            if timeout is None:
-                timeout = 300.0
-            environment = {**resolved_plan.launcher_env, **eval_run.runtime.values}
-            artifacts = run_native(
-                NativeRunOptions(
-                    experiment=experiment,
-                    python=self.python,
-                    output_dir=output_dir,
-                    timeout_seconds=timeout,
-                    environment=environment,
-                    priml_source=priml_source,
-                ),
-            )
-        except Exception as error:  # noqa: BLE001 -- convert native failures into failed ExecutionResult
-            return ExecutionResult(
-                status="failed",
-                failure_reason=f"{type(error).__name__}: {error}",
-                artifacts={"log": str(output_dir / "priml.log")},
-                run_id=run_id,
-            )
-
-        return ExecutionResult(
-            status="complete",
-            artifacts=_artifacts_to_dict(artifacts),
-            metrics=_read_metrics(artifacts.metrics),
-            native_revisions=dict(resolved_plan.native_revisions),
-            run_id=run_id,
-        )
-
-
-class KnowOpNativeExecutor:
-    """Submit an Evaluation to KnowOp using Configgle-native runtime settings."""
-
-    class Config(Fig["KnowOpNativeExecutor"]):
-        dry_run: bool = True
-        """Build the plan without submitting native work unless disabled."""
-
-        knowop: Path | None = None
-        """Path to the KnowOp CLI executable (None = runtime value 'knowop' or 'knowop')."""
-
-        submit_only: bool = False
-        """If True, return immediately after session submission."""
-
-        connection_check: bool | None = None
-        """Verify approved KnowOp host connectivity (None = inherit from KnowOpRuntime)."""
-
-        initial_prompt: str | None = None
-        """Optional first user task delivered through KnowOp's session relay."""
-
-        sagent_args: tuple[str, ...] = ()
-        """Additional opaque Sagent CLI args appended after runtime.sagent settings."""
-
-        cwd: Path | None = None
-        """Optional local working directory for KnowOp launcher."""
-
-    def __init__(self, config: Config) -> None:
-        self.config = config
-        self.dry_run = config.dry_run
-        self.knowop = config.knowop
-        self.submit_only = config.submit_only
-        self.connection_check = config.connection_check
-        self.initial_prompt = config.initial_prompt
-        self.sagent_args = tuple(config.sagent_args)
-        self.cwd = config.cwd
-
-    def execute(
-        self,
-        eval_run: Evaluation,
-        *,
-        run_id: str,
-        plan: ExecutionPlan | None = None,
-    ) -> ExecutionResult:
-        """Submit ``eval_run`` to KnowOp and return an ExecutionResult."""
-        if self.dry_run:
-            return ExecutionResult(
-                status="dry_run",
-                diagnostics={
-                    "note": "KnowOp submission disabled; set executor.dry_run=false to execute native work.",
-                    "treatment": eval_run.treatment.name,
-                },
-                run_id=run_id,
-            )
-        resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
-        knowop_cfg = eval_run.runtime.knowop.config
-        values = eval_run.runtime.values
-        knowop_exec = self.knowop or Path(values.get("knowop", "knowop"))
-        profile = knowop_cfg.profile or values.get("knowop_profile")
-        host = knowop_cfg.host or values.get("knowop_host")
-        remote_cwd = knowop_cfg.remote_cwd or values.get("knowop_remote_cwd")
-        check_connection = (
-            knowop_cfg.connection_check
-            if self.connection_check is None
-            else self.connection_check
-        )
-
-        target = resolved_plan.selected_target
-        session_environment = dict(resolved_plan.session_env)
-        if target is not None:
-            session_environment.update(target.execution_environment())
-            if target.graph:
-                session_environment.setdefault("TRACKINIZER_GRAPH", target.graph)
-
-        preflight_values = {
-            **values,
-            **({"knowop_host": host} if host else {}),
-            **({"knowop_remote_cwd": remote_cwd} if remote_cwd else {}),
-            **(
-                {"knowop_network_scope": knowop_cfg.network_scope}
-                if knowop_cfg.network_scope
-                else {}
-            ),
-            **(
-                {"knowop_filesystem_scope": knowop_cfg.filesystem_scope}
-                if knowop_cfg.filesystem_scope
-                else {}
-            ),
-        }
-        preflight_runtime = SimpleNamespace(
-            values=preflight_values,
-            session_environment=session_environment,
-        )
-        validate_knowop_topology(runtime=preflight_runtime, target=target)
-
-        placement = preflight_values.get(
-            "knowop_placement",
-            "host" if host else "current",
-        )
-        if placement not in {"current", "host"}:
-            raise ValueError("KnowOp placement must be 'current' or 'host'")
-        remote = placement == "host"
-
-        host_connection: KnowOpHostConnection | None = None
-        try:
-            environment = dict(resolved_plan.launcher_env)
-            if knowop_cfg.manage_host:
-                if not host or not profile:
-                    raise ValueError(  # noqa: TRY301 -- fail early before launching KnowOp
-                        "managed KnowOp host requires knowop_host and knowop_profile",
-                    )
-                host_environment = dict(environment)
-                if target is not None:
-                    host_environment.update(target.secret_execution_environment())
-                    host_environment.update(target.execution_environment())
-                host_connection = KnowOpHostConnection.start(
-                    knowop=knowop_exec,
-                    profile=profile,
-                    host=host,
-                    environment=host_environment,
-                    log_path=resolved_plan.output_dir / "knowop-host.log",
-                    timeout_seconds=300.0,
-                )
-
-            if knowop_cfg.session_environment_mode == "native":
-                knowop_runtime = eval_run.runtime.native_runtimes.get("knowop")
-                if knowop_runtime is None:
-                    raise RuntimeError(  # noqa: TRY301 -- fail early before launching KnowOp
-                        "native session environment requires a pinned KnowOp runtime",
-                    )
-                require_capabilities(
-                    knowop_runtime.config.capabilities,
-                    (NATIVE_SESSION_ENVIRONMENT_CAPABILITY,),
-                    owner="KnowOp",
-                )
-
-            native_time_limit = resolved_plan.timeout_seconds
-            wait_timeout = eval_run.budget.bounded_duration(
-                values.get("timeout_seconds"),
-            )
-            if wait_timeout is None and native_time_limit is not None:
-                wait_timeout = native_time_limit + knowop_cfg.shutdown_grace_seconds
-
-            target_values = target.execution_context() if target is not None else {}
-            system_prompt = _compose_knowop_system_prompt(
-                resolved_plan,
-                knowop_executable=knowop_exec,
-                knowop_profile=profile,
-                knowop_host=host if remote else None,
-                result_path=values.get("result_path"),
-                native_time_limit=native_time_limit,
-                target_values=target_values,
-                session_environment=session_environment,
-                session_environment_mode=knowop_cfg.session_environment_mode,
-            )
-
-            sagent_args = eval_run.sagent.as_cli_args() + self.sagent_args
-            trax_path = Path(values["trax"]) if values.get("trax") else None
-            cwd = self.cwd or (
-                Path(values["launcher_cwd"])
-                if values.get("launcher_cwd")
-                else (Path(values["cwd"]) if not remote and values.get("cwd") else None)
-            )
-            resolved_remote_cwd = remote_cwd or (
-                str(values["cwd"]) if not remote and values.get("cwd") else None
-            )
-            wait = not self.submit_only and (
-                str(values.get("submit_only", "")).strip().lower()
-                not in {"1", "true", "yes"}
-            )
-
-            result = run_knowop(
-                KnowOpRunSpec(
-                    knowop=knowop_exec,
-                    sagent_args=sagent_args,
-                    cwd=cwd,
-                    profile=profile,
-                    host=host if remote else None,
-                    check_connection=check_connection,
-                    remote_cwd=resolved_remote_cwd,
-                    environment=environment,
-                    session_environment=session_environment,
-                    session_environment_mode=knowop_cfg.session_environment_mode,
-                    system_prompt=system_prompt,
-                    initial_prompt=self.initial_prompt,
-                    session_name=(
-                        f"{eval_run.campaign.name if eval_run.campaign is not None else eval_run.name}"
-                        f"-{eval_run.treatment.name}-{run_id[:8]}"
-                    ),
-                    trax=trax_path,
-                    time_limit=_time_limit(native_time_limit),
-                    timeout_seconds=wait_timeout,
-                    wait=wait,
-                    log_path=resolved_plan.output_dir / "knowop.log",
-                ),
-            )
-        except Exception as error:  # noqa: BLE001 -- convert native failures into failed ExecutionResult
-            return ExecutionResult(
-                status="failed",
-                failure_reason=f"{type(error).__name__}: {error}",
-                run_id=run_id,
-            )
-        finally:
-            if host_connection is not None:
-                host_connection.stop()
-
-        if result.session_id is None:
-            return ExecutionResult(
-                status="failed",
-                failure_reason="KnowOp completed without returning a session id",
-                artifacts={"log": str(result.log_path)},
-                run_id=run_id,
-            )
-
-        artifacts: dict[str, Any] = {"log": str(result.log_path)}
-        if resolved_plan.prompt_sha256 is not None:
-            artifacts["prompt_sha256"] = resolved_plan.prompt_sha256
-        if resolved_plan.prompt_sources:
-            artifacts["prompt_sources"] = list(resolved_plan.prompt_sources)
-        if resolved_plan.skill_sources:
-            artifacts["skill_sources"] = list(resolved_plan.skill_sources)
-        if values.get("result_path"):
-            artifacts["campaign_result"] = str(values["result_path"])
-
-        return ExecutionResult(
-            status=("complete" if result.waited else "submitted"),
-            native_ids={"knowop_session": result.session_id},
-            artifacts=artifacts,
-            diagnostics={"returncode": result.returncode, "waited": result.waited},
-            native_revisions=dict(resolved_plan.native_revisions),
-            run_id=run_id,
-        )
-
-
-__all__ = ["KnowOpNativeExecutor", "PriMLNativeExecutor", "build_trackinizer_lifecycle"]

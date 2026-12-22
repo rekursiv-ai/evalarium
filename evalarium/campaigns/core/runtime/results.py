@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
 
+from treekle import PlainTree, from_plain
+
+from evalarium.benchmarks.core.execution.contracts import Record
 from evalarium.campaigns.core.evidence.receipts import RunReceipt
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ExecutionResult:
     """Native outcome before the shared pipeline adds execution provenance.
 
@@ -18,25 +20,37 @@ class ExecutionResult:
     """
 
     status: str
-    artifacts: Mapping[str, Any] = field(default_factory=dict)
-    native_ids: Mapping[str, str] = field(default_factory=dict)
-    metrics: Mapping[str, Any] = field(default_factory=dict)
-    diagnostics: Mapping[str, Any] = field(default_factory=dict)
+    artifacts: Record = field(default_factory=dict[str, PlainTree])
+    native_ids: Mapping[str, str] = field(default_factory=dict[str, str])
+    metrics: Record = field(default_factory=dict[str, PlainTree])
+    diagnostics: Record = field(default_factory=dict[str, PlainTree])
     failure_reason: str | None = None
-    native_revisions: Mapping[str, str] = field(default_factory=dict)
-    input_digests: Mapping[str, str] = field(default_factory=dict)
+    native_revisions: Mapping[str, str] = field(default_factory=dict[str, str])
+    input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
     run_id: str | None = None
-    provenance: Mapping[str, Any] = field(default_factory=dict)
+    provenance: Record = field(default_factory=dict[str, PlainTree])
 
     @classmethod
     def from_receipt(cls, receipt: RunReceipt) -> ExecutionResult:
-        """Build an ExecutionResult from an existing RunReceipt."""
+        """Recover the execution a receipt finalized.
+
+        Args:
+          receipt: A receipt ``to_receipt`` wrote.
+
+        Returns:
+          result: Its execution, diagnostics read back from its provenance.
+
+        """
         return cls(
             status=receipt.status,
             artifacts=receipt.artifacts,
             native_ids=receipt.native_ids,
             metrics=receipt.metrics,
-            diagnostics=receipt.provenance.get("diagnostics", {}),
+            diagnostics=from_plain(
+                receipt.provenance.get("diagnostics"),
+                dict[str, PlainTree],
+                default={},
+            ),
             failure_reason=receipt.failure_reason,
             native_revisions=receipt.native_revisions,
             input_digests=receipt.input_digests,
@@ -52,7 +66,18 @@ class ExecutionResult:
         treatment: str,
         run_id: str,
     ) -> RunReceipt:
-        """Finalize this execution outcome into a standard RunReceipt."""
+        """Finalize this execution outcome into a standard receipt.
+
+        Args:
+          campaign_id: The campaign run.
+          evaluation_id: The evaluation run.
+          treatment: The treatment arm.
+          run_id: The run.
+
+        Returns:
+          receipt: The receipt; non-empty diagnostics join its provenance.
+
+        """
         provenance = dict(self.provenance)
         if self.diagnostics:
             provenance["diagnostics"] = self.diagnostics
@@ -73,12 +98,18 @@ class ExecutionResult:
 
 
 def normalize_execution_result(value: ExecutionResult | RunReceipt) -> ExecutionResult:
-    """Accept the current receipt API and the new result API."""
-    if isinstance(value, ExecutionResult):
-        return value
+    """Accept either an execution result or a receipt from a native executor.
+
+    Args:
+      value: The executor's return value.
+
+    Returns:
+      result: The execution result.
+
+    """
     if isinstance(value, RunReceipt):
         return ExecutionResult.from_receipt(value)
-    raise TypeError("native executor must return ExecutionResult or RunReceipt")
+    return value
 
 
 __all__ = ["ExecutionResult", "normalize_execution_result"]

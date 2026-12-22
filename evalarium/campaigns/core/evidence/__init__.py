@@ -18,11 +18,16 @@ from evalarium.campaigns.core.evidence.references import (
     NativeReference,
     RepositoryReference,
 )
-from evalarium.campaigns.core.evidence.revisions import git_revision, git_state, sha256
+from evalarium.campaigns.core.evidence.revisions import (
+    GitState,
+    git_revision,
+    git_state,
+)
 
 
 __all__ = [
     "FactoryReference",
+    "GitState",
     "InputRef",
     "InputResolver",
     "NativeReference",
@@ -33,7 +38,6 @@ __all__ = [
     "load_receipts",
     "merge_receipts",
     "resolve_input",
-    "sha256",
     "verify_input",
     "verify_inputs",
     "write_manifest",

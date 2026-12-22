@@ -2,43 +2,53 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import Mapping, MutableMapping
 from dataclasses import field
 from pathlib import Path
-from typing import Any, Self, override
+from typing import Self, TypedDict, override
 
 import os
 import re
 import shlex
 
 from configgle import Fig, Makeable
+from treekle import from_plain
 
-
-_DURATION_SUFFIX = re.compile(r"^(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>[smh])$")
-_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+from evalarium.lib.userdirs import base_dir_variables, relocated_base_dir_variables
 
 
 def normalize_duration(value: float | str | None, name: str) -> float | None:
-    """Parse seconds, H:M:S, or compact unit durations ('8m', '1.5h') into seconds."""
+    """Parse a duration into seconds.
+
+    Args:
+      value: Seconds; ``M:S`` or ``H:M:S``; or an amount with an ``s``, ``m``,
+        or ``h`` unit (``8m``, ``1.5h``).
+      name: The setting's name, for errors.
+
+    Returns:
+      seconds: The duration, or ``None`` when ``value`` is.
+
+    Raises:
+      TypeError: If ``value`` is a bool.
+      ValueError: If ``value`` is malformed or negative.
+
+    """
     if value is None:
         return None
     if isinstance(value, bool):
         raise TypeError(f"{name} must be a number")
     if isinstance(value, str) and ":" in value:
         parts = [float(part) for part in value.split(":")]
-        if len(parts) == 2:
-            result = parts[0] * 60 + parts[1]
-        elif len(parts) == 3:
-            result = parts[0] * 3600 + parts[1] * 60 + parts[2]
-        else:
+        if len(parts) not in {2, 3}:
             raise ValueError(f"{name} must be seconds, H:M:S, or a unit duration")
-    elif isinstance(value, str):
-        match = _DURATION_SUFFIX.fullmatch(value.strip().lower())
-        if match:
-            amount = float(match.group("amount"))
-            result = amount * {"s": 1, "m": 60, "h": 3600}[match.group("unit")]
-        else:
-            result = float(value)
+        result = sum(part * 60**power for power, part in enumerate(reversed(parts)))
+    elif isinstance(value, str) and (
+        match := re.fullmatch(
+            r"(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>[smh])",
+            value.strip().lower(),
+        )
+    ):
+        result = float(match["amount"]) * {"s": 1, "m": 60, "h": 3600}[match["unit"]]
     else:
         result = float(value)
     if result < 0:
@@ -46,11 +56,18 @@ def normalize_duration(value: float | str | None, name: str) -> float | None:
     return result
 
 
+class _ResourceBudget(TypedDict, total=False):
+    """The ``resource_budget`` section of an eval's controls."""
+
+    max_duration_seconds: float | str | None
+    max_cost_usd: float | None
+
+
 class ExecutionBudget:
     """Normalized execution bounds for one eval run."""
 
     class Config(Fig["ExecutionBudget"]):
-        max_duration_seconds: float | int | str | None = None
+        max_duration_seconds: float | str | None = None
         """Maximum wall-clock duration in seconds (also accepts '8m', '1:30')."""
 
         max_cost_usd: float | None = None
@@ -66,15 +83,13 @@ class ExecutionBudget:
             return super().finalize()
 
     def __init__(self, config: Config) -> None:
-        duration = normalize_duration(
+        if config.max_cost_usd is not None and config.max_cost_usd < 0:
+            raise ValueError("max_cost_usd must not be negative")
+        self.max_duration_seconds = normalize_duration(
             config.max_duration_seconds,
             "max_duration_seconds",
         )
-        cost = config.max_cost_usd
-        if cost is not None and cost < 0:
-            raise ValueError("max_cost_usd must not be negative")
-        self.max_duration_seconds: float | None = duration
-        self.max_cost_usd: float | None = cost
+        self.max_cost_usd = config.max_cost_usd
 
     @classmethod
     def from_controls(
@@ -83,28 +98,52 @@ class ExecutionBudget:
         *,
         budget_usd: float | None = None,
     ) -> ExecutionBudget:
-        """Build an ExecutionBudget from a legacy controls mapping."""
-        raw = controls.get("resource_budget", {})
-        if raw is None:
-            raw = {}
-        if not isinstance(raw, Mapping):
-            raise TypeError("eval controls.resource_budget must be a mapping")
-        cfg = cls.Config()
-        cfg.max_duration_seconds = normalize_duration(
-            raw.get("max_duration_seconds"),
-            "max_duration_seconds",  # type: ignore[arg-type]
+        """Build a budget from an eval's controls mapping.
+
+        Args:
+          controls: The controls; their ``resource_budget`` sets the bounds.
+          budget_usd: A spend cap; the lower of it and the controls' cap wins.
+
+        Returns:
+          budget: The bounds.
+
+        Raises:
+          ValueError: If ``budget_usd`` is negative.
+
+        """
+        raw = from_plain(
+            controls.get("resource_budget"),
+            _ResourceBudget,
+            default=_ResourceBudget(),
         )
-        cost = normalize_duration(raw.get("max_cost_usd"), "max_cost_usd")  # type: ignore[arg-type]
+        cost = raw.get("max_cost_usd")
         if budget_usd is not None:
             if budget_usd < 0:
                 raise ValueError("eval budget_usd must not be negative")
             cost = budget_usd if cost is None else min(cost, budget_usd)
-        cfg.max_cost_usd = cost
-        return cfg.make()
+        config = cls.Config()
+        config.max_duration_seconds = normalize_duration(
+            raw.get("max_duration_seconds"),
+            "max_duration_seconds",
+        )
+        config.max_cost_usd = cost
+        return config.make()
 
-    def bounded_duration(self, requested: object | None) -> float | None:
-        """Return a requested duration, bounded by this budget when present."""
-        value = normalize_duration(requested, "time_limit")  # type: ignore[arg-type]
+    def bounded_duration(self, requested: float | str | None) -> float | None:
+        """Return a requested duration, checked against this budget.
+
+        Args:
+          requested: The duration asked for, in any form ``normalize_duration``
+            reads; ``None`` asks for the budget's own bound.
+
+        Returns:
+          seconds: The requested duration, or the budget's bound.
+
+        Raises:
+          ValueError: If the request exceeds the budget.
+
+        """
+        value = normalize_duration(requested, "time_limit")
         if value is None:
             return self.max_duration_seconds
         if self.max_duration_seconds is not None and value > self.max_duration_seconds:
@@ -139,19 +178,25 @@ class SagentSettings:
         self.model_provider = config.model_provider
         self.model = config.model
         self.effort = config.effort
-        self.extra_args = tuple(config.extra_args)
+        self.extra_args = config.extra_args
 
     def as_cli_args(self) -> tuple[str, ...]:
-        """Render non-empty Sagent settings as opaque CLI flags."""
+        """Render non-empty Sagent settings as opaque CLI flags.
+
+        Returns:
+          args: ``--provider``, ``--model``, and ``--effort`` for each set value,
+            then the extra arguments.
+
+        """
         args: list[str] = []
-        if self.model_provider:
-            args.extend(("--provider", self.model_provider))
-        if self.model:
-            args.extend(("--model", self.model))
-        if self.effort:
-            args.extend(("--effort", self.effort))
-        args.extend(self.extra_args)
-        return tuple(args)
+        for flag, value in (
+            ("--provider", self.model_provider),
+            ("--model", self.model),
+            ("--effort", self.effort),
+        ):
+            if value:
+                args.extend((flag, value))
+        return (*args, *self.extra_args)
 
 
 class NativeRuntimeTarget:
@@ -197,12 +242,13 @@ class NativeRuntimeTarget:
     def __init__(self, config: Config) -> None:
         if not config.owner.strip() or not config.revision.strip():
             raise ValueError("native runtime owner and revision must not be empty")
-        if config.repository is None or not config.repository.is_absolute():
+        repository = config.repository
+        if repository is None or not repository.is_absolute():
             raise ValueError("native runtime repository must be an absolute path")
         if config.python is None and config.executable is None:
             raise ValueError("native runtime needs a python or executable entrypoint")
         if config.approved_dirty_patch_sha256 is not None:
-            if not _SHA256_RE.fullmatch(config.approved_dirty_patch_sha256):
+            if not re.fullmatch(r"[0-9a-fA-F]{64}", config.approved_dirty_patch_sha256):
                 raise ValueError(
                     "approved_dirty_patch_sha256 must be a SHA-256 hex digest",
                 )
@@ -212,7 +258,7 @@ class NativeRuntimeTarget:
                 )
         self.config = config
         self.owner = config.owner
-        self.repository = config.repository
+        self.repository = repository
         self.revision = config.revision
         self.python = config.python
         self.executable = config.executable
@@ -268,17 +314,14 @@ class TrackinizerTarget:
         capabilities: tuple[str, ...] = ()
         """Declared native Trackinizer lifecycle capabilities."""
 
-        config_home: Path | None = None
-        """Optional XDG/config home directory for isolated trax profiles."""
+        home: Path | None = None
+        """Folder whose config directory holds this target's isolated trax profiles."""
 
         service_key_name: str | None = None
         """Optional service key name for authenticated targets."""
 
         service_key_dir: Path | None = None
         """Optional directory holding service keys for authenticated targets."""
-
-        deployment: Callable[..., Any] | None = None
-        """Optional callable deployment factory (round-tripped by treekle)."""
 
         start_server: bool = False
         """Whether the lifecycle adapter owns server startup and shutdown."""
@@ -306,20 +349,16 @@ class TrackinizerTarget:
             raise ValueError("Trackinizer target name must not be empty")
         if config.readiness_min_rows < 0:
             raise ValueError("readiness_min_rows must not be negative")
-        if config.repository is not None and not config.repository.is_absolute():
-            raise ValueError("Trackinizer repository path must be absolute")
         for field_name, path in (
-            ("config_home", config.config_home),
+            ("repository", config.repository),
+            ("home", config.home),
             ("service_key_dir", config.service_key_dir),
         ):
             if path is not None and not path.is_absolute():
                 raise ValueError(f"Trackinizer {field_name} path must be absolute")
         if config.revision is not None and not config.revision.strip():
             raise ValueError("Trackinizer revision must not be empty")
-        if config.auth_mode is not None and config.auth_mode not in {
-            "authenticated",
-            "no-auth",
-        }:
+        if config.auth_mode not in {None, "authenticated", "no-auth"}:
             raise ValueError(
                 "Trackinizer auth_mode must be 'authenticated' or 'no-auth'",
             )
@@ -347,10 +386,9 @@ class TrackinizerTarget:
         self.revision = config.revision
         self.source_branch = config.source_branch
         self.capabilities = config.capabilities
-        self.config_home = config.config_home
+        self.home = config.home
         self.service_key_name = config.service_key_name
         self.service_key_dir = config.service_key_dir
-        self.deployment = config.deployment
         self.start_server = config.start_server
         self.allow_dirty = config.allow_dirty
         self.isolate_datadir_per_run = config.isolate_datadir_per_run
@@ -360,33 +398,46 @@ class TrackinizerTarget:
         self.final_export = config.final_export
 
     def trax_invocation(self) -> str:
-        """Return a shell-safe command for the selected native ``trax`` client."""
+        """Return a shell-safe command for the selected native ``trax`` client.
+
+        Returns:
+          command: ``env`` clearing the unset variables and setting
+            ``execution_environment``, then the trax command.
+
+        """
         command = self.trax_command or self.command or ("trax",)
-        prefix = ["env"]
-        for name in self.trax_environment_unset:
-            prefix.extend(("-u", name))
-        if self.config_home is not None:
-            prefix.append(f"XDG_CONFIG_HOME={self.config_home}")
-        if self.url:
-            prefix.append(f"TRACKINIZER_URL={self.url}")
-        if self.profile:
-            prefix.append(f"TRACKINIZER_PROFILE={self.profile}")
-        if self.service_key_dir is not None and self.service_key_name:
-            prefix.append(
-                f"TRACKINIZER_TOKEN_FILE={self.service_key_dir / self.service_key_name}",
-            )
-        return shlex.join([*prefix, *command])
+        unset = [arg for name in self.trax_environment_unset for arg in ("-u", name)]
+        assignments = [
+            f"{name}={value}" for name, value in self.execution_environment().items()
+        ]
+        return shlex.join(["env", *unset, *assignments, *command])
 
     def identity(self) -> tuple[object, ...]:
-        """Return the durable identity used to distinguish graph targets."""
+        """Return the durable identity used to distinguish graph targets.
+
+        Returns:
+          identity: The database arguments, profile, URL, graph, and auth mode.
+
+        """
         return (self.database_args, self.profile, self.url, self.graph, self.auth_mode)
 
     def endpoint_url(self) -> str | None:
-        """Expose the target endpoint URL."""
+        """Expose the target endpoint URL.
+
+        Returns:
+          url: The server's URL, if set.
+
+        """
         return self.url
 
     def execution_context(self) -> dict[str, str]:
-        """Return target values for instructions and receipts."""
+        """Return target values for instructions and receipts.
+
+        Returns:
+          context: Each set target value under a human-readable label, and the
+            trax invocation.
+
+        """
         values: dict[str, str] = {}
         if self.repository is not None:
             values["Trackinizer source"] = str(self.repository)
@@ -398,8 +449,8 @@ class TrackinizerTarget:
             values["graph target"] = self.graph
         if self.auth_mode:
             values["Trackinizer auth mode"] = self.auth_mode
-        if self.config_home:
-            values["Trackinizer config home"] = str(self.config_home)
+        if self.home is not None:
+            values["Trackinizer home"] = str(self.home)
         if self.readiness_kind:
             values["Trackinizer readiness probe"] = (
                 f"{self.readiness_kind} >= {self.readiness_min_rows} rows"
@@ -408,10 +459,18 @@ class TrackinizerTarget:
         return values
 
     def execution_environment(self) -> dict[str, str]:
-        """Return the selected target's non-secret client environment."""
-        values: dict[str, str] = {}
-        if self.config_home is not None:
-            values["XDG_CONFIG_HOME"] = str(self.config_home)
+        """Return the selected target's non-secret client environment.
+
+        Returns:
+          environment: The config directory under ``home``, and the URL,
+            profile, and service key file, each when set.
+
+        """
+        values = (
+            {}
+            if self.home is None
+            else relocated_base_dir_variables(self.home, bases=("config",))
+        )
         if self.url:
             values["TRACKINIZER_URL"] = self.url
         if self.profile:
@@ -423,7 +482,15 @@ class TrackinizerTarget:
         return values
 
     def secret_execution_environment(self) -> dict[str, str]:
-        """Return secrets needed to connect a native worker, without logging them."""
+        """Return secrets needed to connect a native worker, without logging them.
+
+        Returns:
+          environment: ``TRACKINIZER_TOKEN`` from the service key, if one is set.
+
+        Raises:
+          RuntimeError: If the set service key is missing or empty.
+
+        """
         if self.service_key_dir is None or not self.service_key_name:
             return {}
         path = self.service_key_dir / self.service_key_name
@@ -457,7 +524,9 @@ class KnowOpRuntime:
         session_environment_mode: str = "prompt"
         """How session environment values are delivered ('prompt' or 'native')."""
 
-        session_environment: MutableMapping[str, str] = field(default_factory=dict)
+        session_environment: MutableMapping[str, str] = field(
+            default_factory=dict[str, str],
+        )
         """Explicit non-secret variables passed to the remote session."""
 
         shutdown_grace_seconds: float = 0.0
@@ -492,34 +561,33 @@ class RuntimeBinding:
         """Default Sagent provider, model, and effort settings."""
 
         targets: MutableMapping[str, Makeable[TrackinizerTarget]] = field(
-            default_factory=dict,
+            default_factory=dict[str, Makeable[TrackinizerTarget]],
         )
         """Named Trackinizer targets keyed by logical target name."""
 
         native_runtimes: MutableMapping[str, Makeable[NativeRuntimeTarget]] = field(
-            default_factory=dict,
+            default_factory=dict[str, Makeable[NativeRuntimeTarget]],
         )
         """Pinned native repository checkouts keyed by owner."""
 
         require_native_runtimes: bool = False
         """Whether missing or mismatched native checkouts fail preflight."""
 
-        values: MutableMapping[str, str] = field(default_factory=dict)
+        values: MutableMapping[str, str] = field(default_factory=dict[str, str])
         """Additional operator-supplied scalar bindings."""
 
-        launcher_environment: MutableMapping[str, str] = field(default_factory=dict)
+        launcher_environment: MutableMapping[str, str] = field(
+            default_factory=dict[str, str],
+        )
         """Explicit non-secret environment variables for the local launcher."""
 
         launcher_environment_inherit: tuple[str, ...] = (
-            "HOME",
             "PATH",
-            "XDG_CONFIG_HOME",
-            "XDG_STATE_HOME",
             "USER",
             "LANG",
             "LC_ALL",
         )
-        """Shell environment variable names inherited by the launcher."""
+        """Shell variables the launcher inherits, beside the base directory ones."""
 
         launcher_environment_required: tuple[str, ...] = ("HOME", "PATH")
         """Shell environment variable names required for launch."""
@@ -535,16 +603,23 @@ class RuntimeBinding:
         self.require_native_runtimes = config.require_native_runtimes
         self.values = dict(config.values)
 
-    def local_launcher_environment(
-        self,
-        base_env: Mapping[str, str] | None = None,
-    ) -> dict[str, str]:
-        """Build the explicit environment passed to local launcher processes."""
-        source = os.environ if base_env is None else base_env
-        env: dict[str, str] = {}
-        for name in self.config.launcher_environment_inherit:
-            if name in source:
-                env[name] = source[name]
+    def local_launcher_environment(self) -> dict[str, str]:
+        """Build the explicit environment passed to local launcher processes.
+
+        Returns:
+          environment: The inherited and base directory variables as set now,
+            overlaid with the explicit launcher variables.
+
+        Raises:
+          ValueError: If a required variable is missing or empty.
+
+        """
+        env = {
+            name: os.environ[name]
+            for name in self.config.launcher_environment_inherit
+            if name in os.environ
+        }
+        env.update(base_dir_variables())
         env.update(self.config.launcher_environment)
         missing = [
             name

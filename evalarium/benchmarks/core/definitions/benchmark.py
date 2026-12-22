@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from pathlib import Path
 
-from treekle import to_plain
+import re
+
+from treekle import PlainTree, from_plain, to_plain
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkComponent:
     """One fixed panel or protocol inside a possibly holistic benchmark."""
 
@@ -17,14 +19,18 @@ class BenchmarkComponent:
     tasks: tuple[str, ...]
     scorer: ScorerReference | None = None
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+    ) -> (
+        None
+    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
         if not self.name.strip() or not self.tasks:
             raise ValueError("benchmark components require a name and tasks")
         if any(not task.strip() for task in self.tasks):
             raise ValueError("benchmark task references must not be empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class SubstrateReference:
     """Identity of the domain or executable environment measured by a panel."""
 
@@ -34,7 +40,11 @@ class SubstrateReference:
     kind: str = "environment"
     provenance_refs: tuple[str, ...] = ()
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+    ) -> (
+        None
+    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
         if not self.owner.strip() or not self.name.strip() or not self.kind.strip():
             raise ValueError("substrate owner, name, and kind must not be empty")
         if self.revision is not None and not self.revision.strip():
@@ -43,7 +53,7 @@ class SubstrateReference:
             raise ValueError("substrate provenance references must not be empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ProvenanceEntry:
     """Canonical lineage record for benchmark source and generated material.
 
@@ -62,31 +72,47 @@ class ProvenanceEntry:
     generator: str | None = None
     transformation: str | None = None
     status: str = "declared"
-    metadata: Mapping[str, Any] = field(default_factory=dict)
+    metadata: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
 
     def __post_init__(self) -> None:
         if not self.id.strip() or not self.kind.strip() or not self.name.strip():
-            raise ValueError("provenance id, kind, and name must not be empty")
+            raise ValueError(
+                "provenance id, kind, and name must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if self.uri is not None and not self.uri.strip():
-            raise ValueError("provenance uri must not be empty")
+            raise ValueError(
+                "provenance uri must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if self.revision is not None and not self.revision.strip():
-            raise ValueError("provenance revision must not be empty")
-        if self.digest is not None:
-            import re  # noqa: PLC0415 -- avoid circular import
-
-            if not re.fullmatch(r"[0-9a-fA-F]{64}", self.digest):
-                raise ValueError("provenance digest must be a SHA-256 hex digest")
+            raise ValueError(
+                "provenance revision must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
+        if self.digest is not None and not re.fullmatch(
+            r"[0-9a-fA-F]{64}",
+            self.digest,
+        ):
+            raise ValueError(
+                "provenance digest must be a SHA-256 hex digest",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if any(not value.strip() for value in self.parents):
-            raise ValueError("provenance parent references must not be empty")
+            raise ValueError(
+                "provenance parent references must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if self.generator is not None and not self.generator.strip():
-            raise ValueError("provenance generator must not be empty")
+            raise ValueError(
+                "provenance generator must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if self.transformation is not None and not self.transformation.strip():
-            raise ValueError("provenance transformation must not be empty")
+            raise ValueError(
+                "provenance transformation must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if not self.status.strip():
-            raise ValueError("provenance status must not be empty")
+            raise ValueError(
+                "provenance status must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PanelRecipe:
     """Declarative materialization recipe for a panel's source layers."""
 
@@ -95,7 +121,11 @@ class PanelRecipe:
     steps: tuple[str, ...] = ()
     output: str | None = None
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+    ) -> (
+        None
+    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
         if not self.name.strip():
             raise ValueError("panel recipe name must not be empty")
         if any(not value.strip() for value in (*self.inputs, *self.steps)):
@@ -104,17 +134,21 @@ class PanelRecipe:
             raise ValueError("panel recipe output must not be empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkCategory:
     """A capability-owned grouping of source-backed benchmark panels."""
 
     name: str
     objective: str
-    panels: tuple["PanelDefinition", ...] = ()
+    panels: tuple[PanelDefinition, ...] = ()
     provenance_refs: tuple[str, ...] = ()
-    metadata: Mapping[str, Any] = field(default_factory=dict)
+    metadata: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+    ) -> (
+        None
+    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
         if not self.name.strip() or not self.objective.strip():
             raise ValueError("benchmark category name and objective must not be empty")
         names = [panel.name for panel in self.panels]
@@ -126,7 +160,7 @@ class BenchmarkCategory:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MetricDefinition:
     """One metric declared by a panel or benchmark."""
 
@@ -136,15 +170,17 @@ class MetricDefinition:
 
     def __post_init__(self) -> None:
         if not self.name.strip():
-            raise ValueError("benchmark metric name must not be empty")
+            raise ValueError(
+                "benchmark metric name must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if self.direction not in {"higher_is_better", "lower_is_better", "neutral"}:
             raise ValueError(
-                "benchmark metric direction must be higher_is_better, "
-                "lower_is_better, or neutral",
+                "benchmark metric direction must be higher_is_better, "  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+                "lower_is_better, or neutral",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkCase:
     """Stable case identity; payloads remain owned by the panel adapter."""
 
@@ -152,11 +188,15 @@ class BenchmarkCase:
     panel: str
     split: str = "development"
     input_ref: str | None = None
-    metadata: Mapping[str, Any] = field(default_factory=dict)
+    metadata: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
     substrate_refs: tuple[str, ...] = ()
     provenance_refs: tuple[str, ...] = ()
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+    ) -> (
+        None
+    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
         if not self.case_id.strip() or not self.panel.strip() or not self.split.strip():
             raise ValueError("benchmark case id, panel, and split must not be empty")
         if any(
@@ -165,7 +205,7 @@ class BenchmarkCase:
             raise ValueError("benchmark case source references must not be empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CaseSource:
     """One stable source of case identities and its declared denominator."""
 
@@ -176,9 +216,13 @@ class CaseSource:
     protected: bool = False
     provenance_refs: tuple[str, ...] = ()
     selector: str | None = None
-    metadata: Mapping[str, Any] = field(default_factory=dict)
+    metadata: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+    ) -> (
+        None
+    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
         if not self.path.strip() or not self.id_field.strip() or not self.split.strip():
             raise ValueError("case source path, id_field, and split must not be empty")
         if self.expected_count < 0:
@@ -189,7 +233,7 @@ class CaseSource:
             raise ValueError("case source selector must not be empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CaseManifest:
     """Versioned, domain-neutral declaration of case sources and denominators."""
 
@@ -200,7 +244,11 @@ class CaseManifest:
     granularity: str = "case"
     provenance_refs: tuple[str, ...] = ()
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+    ) -> (
+        None
+    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
         if (
             not self.name.strip()
             or not self.benchmark.strip()
@@ -223,7 +271,7 @@ class CaseManifest:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class SuiteDefinition:
     """A named tier selecting panels and cases without changing their meaning."""
 
@@ -235,7 +283,9 @@ class SuiteDefinition:
 
     def __post_init__(self) -> None:
         if not self.name.strip():
-            raise ValueError("benchmark suite name must not be empty")
+            raise ValueError(
+                "benchmark suite name must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if self.tier is not None and self.tier not in {
             "smoke",
             "fast",
@@ -243,12 +293,16 @@ class SuiteDefinition:
             "validation",
             "holdout",
         }:
-            raise ValueError("unsupported benchmark suite tier")
+            raise ValueError(
+                "unsupported benchmark suite tier",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if any(not value.strip() for value in (*self.panels, *self.cases)):
-            raise ValueError("benchmark suite references must not be empty")
+            raise ValueError(
+                "benchmark suite references must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkSplit:
     """One named data split and its protection/materialization state."""
 
@@ -259,20 +313,27 @@ class BenchmarkSplit:
     protected: bool = False
     target: int | None = None
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+    ) -> (
+        None
+    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
         if not self.name.strip() or not self.status.strip():
             raise ValueError("benchmark split name and status must not be empty")
         if self.target is not None and self.target < 0:
             raise ValueError("benchmark split target must not be negative")
 
-    def as_dict(self) -> dict[str, Any]:
-        """Serialize this record to a JSON-safe dictionary."""
-        payload = to_plain(self, dialect="json", target=type(self))
-        assert isinstance(payload, dict)
-        return payload
+    def as_dict(self) -> dict[str, PlainTree]:
+        """Serialize this record to a JSON-safe dictionary.
+
+        Returns:
+          payload: The split's fields by name.
+
+        """
+        return from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PanelDefinition:
     """A reusable measurement surface over one research substrate."""
 
@@ -286,16 +347,22 @@ class PanelDefinition:
     acquisition: str | None = None
     metrics: tuple[MetricDefinition, ...] = ()
     suites: tuple[SuiteDefinition, ...] = ()
-    resource_limits: Mapping[str, Any] = field(default_factory=dict)
-    metadata: Mapping[str, Any] = field(default_factory=dict)
+    resource_limits: Mapping[str, PlainTree] = field(
+        default_factory=dict[str, PlainTree],
+    )
+    metadata: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
     substrates: tuple[SubstrateReference, ...] = ()
     recipe: PanelRecipe | None = None
     provenance_refs: tuple[str, ...] = ()
     category: str | None = None
-    selection: Mapping[str, Any] = field(default_factory=dict)
-    manifest_path: Any = field(default=None, compare=False, repr=False)
+    selection: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
+    manifest_path: Path | None = field(default=None, compare=False, repr=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+    ) -> (
+        None
+    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
         if not self.name.strip() or not self.objective.strip():
             raise ValueError("benchmark panel name and objective must not be empty")
         case_ids = [case.case_id for case in self.cases]
@@ -320,17 +387,16 @@ class PanelDefinition:
             raise ValueError("benchmark panel provenance references must not be empty")
         if self.category is not None and not self.category.strip():
             raise ValueError("benchmark panel category must not be empty")
-        if any(not str(key).strip() for key in self.selection):
+        if any(not key.strip() for key in self.selection):
             raise ValueError("benchmark panel selection keys must not be empty")
 
     @property
     def identity(self) -> str:
-        """Return the qualified panel identity string."""
-        """Stable qualified identity used when categories share panel names."""
+        """Return the qualified identity used when categories share panel names."""
         return f"{self.category}/{self.name}" if self.category else self.name
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkDefinition:
     """A reusable fixed measurement suite, including holistic suites."""
 
@@ -344,13 +410,13 @@ class BenchmarkDefinition:
     topic: str | None = None
     scorer: ScorerReference | None = None
     aggregation: str = "mean"
-    source_locks: Mapping[str, str] = field(default_factory=dict)
+    source_locks: Mapping[str, str] = field(default_factory=dict[str, str])
     schema: str = "rekursiv.benchmark.v1"
     version: str | None = None
     status: str | None = None
     runner: str | None = None
     acquisition: str | None = None
-    metadata: Mapping[str, Any] = field(default_factory=dict)
+    metadata: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
     panels: tuple[PanelDefinition, ...] = ()
     suites: tuple[SuiteDefinition, ...] = ()
     categories: tuple[BenchmarkCategory, ...] = ()
@@ -358,32 +424,56 @@ class BenchmarkDefinition:
 
     def __post_init__(self) -> None:
         if not self.name.strip() or not self.objective.strip():
-            raise ValueError("benchmark name and objective must not be empty")
+            raise ValueError(
+                "benchmark name and objective must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if (self.repo is None) != (self.topic is None):
-            raise ValueError("benchmark repo and topic must be declared together")
-        if self.repo is not None and (not self.repo.strip() or not self.topic.strip()):
-            raise ValueError("benchmark repo and topic must not be empty")
+            raise ValueError(
+                "benchmark repo and topic must be declared together",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
+        if (
+            self.repo is not None
+            and self.topic is not None
+            and (not self.repo.strip() or not self.topic.strip())
+        ):
+            raise ValueError(
+                "benchmark repo and topic must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if self.schema != "rekursiv.benchmark.v1":
             raise ValueError(f"unsupported benchmark schema: {self.schema}")
         if not self.components:
-            raise ValueError("benchmark requires at least one component")
+            raise ValueError(
+                "benchmark requires at least one component",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         names = [component.name for component in self.components]
         if len(names) != len(set(names)):
-            raise ValueError("benchmark component names must be unique")
+            raise ValueError(
+                "benchmark component names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if not self.aggregation.strip():
-            raise ValueError("benchmark aggregation must not be empty")
+            raise ValueError(
+                "benchmark aggregation must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         panel_names = [panel.identity for panel in self.panels]
         if len(panel_names) != len(set(panel_names)):
-            raise ValueError("benchmark panel names must be unique")
+            raise ValueError(
+                "benchmark panel names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         suite_names = [suite.name for suite in self.suites]
         if len(suite_names) != len(set(suite_names)):
-            raise ValueError("benchmark suite names must be unique")
+            raise ValueError(
+                "benchmark suite names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         category_names = [category.name for category in self.categories]
         if len(category_names) != len(set(category_names)):
-            raise ValueError("benchmark category names must be unique")
+            raise ValueError(
+                "benchmark category names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         provenance_ids = [entry.id for entry in self.provenance]
         if len(provenance_ids) != len(set(provenance_ids)):
-            raise ValueError("benchmark provenance ids must be unique")
+            raise ValueError(
+                "benchmark provenance ids must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if self.provenance:
             known_provenance = set(provenance_ids)
             missing_refs = sorted(
@@ -434,7 +524,7 @@ class BenchmarkDefinition:
                 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ScorerReference:
     """A named scorer owned by a benchmark or native repository."""
 
@@ -442,7 +532,11 @@ class ScorerReference:
     name: str
     revision: str | None = None
 
-    def __post_init__(self) -> None:
+    def __post_init__(
+        self,
+    ) -> (
+        None
+    ):  # pragma: no mutate[diagnostic-text] block -- Error wording is for people.
         if not self.owner.strip() or not self.name.strip():
             raise ValueError("scorer reference owner and name must not be empty")
         if self.revision is not None and not self.revision.strip():

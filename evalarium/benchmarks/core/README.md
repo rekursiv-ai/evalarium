@@ -101,7 +101,7 @@ families:
 - `reporting/stats.py` — cluster bootstrap confidence intervals and paired
   cluster diffs (`cluster_bootstrap_ci`, `paired_cluster_diff`).
 - `reporting/summary.py` — read-only markdown/JSON operator summary generator
-  (`summarize_benchmark`, `python -m evalarium.benchmarks.core.reporting.summary <facts.json>`).
+  (`summarize_benchmark`, `python -m evalarium.benchmarks.core.reporting <facts.json>`).
 
 ## Standard benchmark README / operator-guide sections
 

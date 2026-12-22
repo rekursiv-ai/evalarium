@@ -27,6 +27,6 @@ are promoted to the root.
 ## Quick checks
 
 ```bash
-python -m evalarium.validation.repository
+python -m evalarium.validation
 pytest evalarium/campaigns/core
 ```

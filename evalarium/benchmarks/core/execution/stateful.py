@@ -1,28 +1,32 @@
 """Stateful benchmark lifecycle and evaluator-only gold separation.
 
-Existing stateless ``BenchmarkExecutor`` / ``BenchmarkEvaluator`` protocols
-remain untouched for panels like ``wesearch``.  Long-horizon memory panels use
-these additive contracts so ingestion, maintenance, checkpointing, and queries
-are explicit and evaluator-only gold cannot leak into treatments.
+Stateless panels use ``BenchmarkExecutor`` / ``BenchmarkEvaluator``.
+Long-horizon memory panels use these contracts instead, so ingestion,
+maintenance, checkpointing, and queries are explicit and evaluator-only gold
+cannot leak into treatments.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Protocol
+
+from treekle import PlainTree
+
+from evalarium.benchmarks.core.execution.contracts import Record
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class TreatmentInput:
     """Only the fields a treatment is permitted to observe."""
 
     panel: str
     unit_id: str
     split: str
-    payload: Mapping[str, Any] = field(default_factory=dict)
+    payload: Record = field(default_factory=dict[str, PlainTree])
     query_id: str | None = None
-    metadata: Mapping[str, Any] = field(default_factory=dict)
+    metadata: Record = field(default_factory=dict[str, PlainTree])
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -34,17 +38,17 @@ class TreatmentInput:
                 raise ValueError(f"treatment input {name} must not be empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class EvaluatorGold:
     """Evaluator-only reference state that must never enter treatment context."""
 
     panel: str
     unit_id: str
     query_id: str | None = None
-    reference: Mapping[str, Any] = field(default_factory=dict)
+    reference: Record = field(default_factory=dict[str, PlainTree])
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class IsolatedCasePair:
     """Separates treatment-visible input from evaluator-only gold at construction."""
 
@@ -52,28 +56,26 @@ class IsolatedCasePair:
     gold: EvaluatorGold
 
     def __post_init__(self) -> None:
-        if self.treatment_input.panel != self.gold.panel:
-            raise ValueError(
-                "isolated case panel mismatch between treatment_input and gold",
-            )
-        if self.treatment_input.unit_id != self.gold.unit_id:
-            raise ValueError(
-                "isolated case unit_id mismatch between treatment_input and gold",
-            )
-        if self.treatment_input.query_id != self.gold.query_id:
-            raise ValueError(
-                "isolated case query_id mismatch between treatment_input and gold",
-            )
+        treatment, gold = self.treatment_input, self.gold
+        for name, mismatched in (
+            ("panel", treatment.panel != gold.panel),
+            ("unit_id", treatment.unit_id != gold.unit_id),
+            ("query_id", treatment.query_id != gold.query_id),
+        ):
+            if mismatched:
+                raise ValueError(
+                    f"isolated case {name} mismatch between treatment_input and gold",
+                )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class StatefulQueryResponse:
     """Raw output and optional evidence trace from one query against a backend."""
 
-    output: Any
+    output: object
     retrieved_ids: tuple[str, ...] = ()
-    trace: Mapping[str, Any] = field(default_factory=dict)
-    resource_usage: Mapping[str, Any] = field(default_factory=dict)
+    trace: Record = field(default_factory=dict[str, PlainTree])
+    resource_usage: Record = field(default_factory=dict[str, PlainTree])
     status: str = "complete"
     failure_reason: str | None = None
 
@@ -89,49 +91,105 @@ class StatefulMemoryBackend(Protocol):
     query_mutates_memory: bool
 
     def reset(self, *, unit_id: str) -> None:
-        """Execute stateful lifecycle step."""
+        """Clear the memory before a unit.
+
+        Args:
+          unit_id: The unit about to run.
+
+        """
         ...
 
-    def ingest(self, events: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
-        """Execute stateful lifecycle step."""
+    def ingest(self, events: Sequence[Record]) -> Record:
+        """Add events to the memory.
+
+        Args:
+          events: The events, in order.
+
+        Returns:
+          receipt: What the backend did.
+
+        """
         ...
 
-    def maintenance(self) -> Mapping[str, Any]:
-        """Execute stateful lifecycle step."""
+    def maintenance(self) -> Record:
+        """Run the backend's between-session upkeep.
+
+        Returns:
+          receipt: What the backend did.
+
+        """
         ...
 
-    def checkpoint(self, *, label: str) -> Mapping[str, Any]:
-        """Execute stateful lifecycle step."""
+    def checkpoint(self, *, label: str) -> Record:
+        """Save the memory's state.
+
+        Args:
+          label: The checkpoint's name.
+
+        Returns:
+          receipt: What the backend saved.
+
+        """
         ...
 
     def query(self, request: TreatmentInput) -> StatefulQueryResponse:
-        """Run one treatment query without mutating evaluator-only gold."""
+        """Run one treatment query without mutating evaluator-only gold.
+
+        Args:
+          request: What the treatment may observe.
+
+        Returns:
+          response: The backend's answer.
+
+        """
         ...
 
 
 def assert_no_forbidden_keys(
-    payload: Mapping[str, Any],
+    payload: Record,
     forbidden_keys: Sequence[str],
     *,
     context: str,
 ) -> None:
-    """Fail closed if an evaluator-only key leaks into a treatment payload."""
-    forbidden = set(forbidden_keys)
+    """Fail closed if an evaluator-only key leaks into a treatment payload.
 
-    def _walk(obj: object, path: str) -> None:
-        if isinstance(obj, Mapping):
-            for key, value in obj.items():
-                if str(key) in forbidden:
-                    raise ValueError(
-                        f"evaluator-only key {key!r} leaked into treatment payload "
-                        f"({context} at {path}.{key})",
-                    )
-                _walk(value, f"{path}.{key}")
-        elif isinstance(obj, (list, tuple)):
-            for idx, item in enumerate(obj):
-                _walk(item, f"{path}[{idx}]")
+    Args:
+      payload: The treatment payload, searched through nested mappings and lists.
+      forbidden_keys: Keys only the evaluator may see.
+      context: Where the payload came from, for the error.
 
-    _walk(payload, "$")
+    Raises:
+      ValueError: If any mapping in the payload has a forbidden key.
+
+    """
+    leak = _forbidden_key(payload, set(forbidden_keys), "$")
+    if leak is not None:
+        key, path = leak
+        raise ValueError(
+            f"evaluator-only key {key!r} leaked into treatment payload "
+            f"({context} at {path})",
+        )
+
+
+def _forbidden_key(
+    value: PlainTree,
+    forbidden: set[str],
+    path: str,
+) -> tuple[str, str] | None:
+    """Return the first forbidden key under ``value`` and its path, if any."""
+    if isinstance(value, Mapping):
+        for key, child in value.items():
+            if key in forbidden:
+                return key, f"{path}.{key}"
+            if (leak := _forbidden_key(child, forbidden, f"{path}.{key}")) is not None:
+                return leak
+    elif isinstance(value, Sequence) and not isinstance(value, str):
+        for index, item in enumerate(value):
+            if (
+                leak := _forbidden_key(item, forbidden, f"{path}[{index}]")
+            ) is not None:
+                return leak
+    return None
 
 
 __all__ = [

@@ -21,11 +21,10 @@ and native adapters; it does not own benchmark or evaluation composition.
 | [`runtime/`](runtime/) | Execution engine (`executors.py`), CLI launcher (`launch.py`), and `ExecutionResult`. |
 | [`adapters/`](adapters/README.md) | Thin bridges to PriML, Sagent, KnowOp, and Trackinizer. |
 | [`evidence/`](evidence/) | Run receipts, references, artifact hashing, input verification, and git revision capture. |
-| [`prompts/`](prompts/) | Reusable versioned `PromptProfile` factories. |
 
 Top-level CLI modules:
-- `python -m evalarium.validation.repository`
-- `python -m evalarium.campaigns.core.runtime.launch`
+- `python -m evalarium.validation`
+- `python -m evalarium.campaigns.core.runtime`
 
 ## How a run flows
 
@@ -42,5 +41,5 @@ campaign.py + experiments.py
 ## Quick checks
 
 ```bash
-python -m evalarium.validation.repository
+python -m evalarium.validation
 ```

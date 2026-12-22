@@ -1,27 +1,38 @@
-"""Deterministic descriptions and persistence for campaign artifacts."""
+"""Deterministic descriptions and copies of campaign artifacts."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import json
 import shutil
 
-from evalarium.campaigns.core.evidence.revisions import sha256
+from evalarium.benchmarks.core.acquisition.cache import sha256
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from pathlib import Path
 
+    from treekle import PlainTree
 
-def describe(path: Path, *, root: Path) -> dict[str, Any]:
-    """Describe a file or directory with content hashes and relative paths."""
+
+def describe(path: Path, *, root: Path) -> dict[str, PlainTree]:
+    """Describe a file or directory with content hashes and relative paths.
+
+    Args:
+      path: The artifact.
+      root: The directory paths are given relative to, when under it.
+
+    Returns:
+      description: A file's digest and size, a directory's files, or that the
+        path is missing.
+
+    """
     resolved = path.expanduser().resolve()
-    try:
-        relative = str(resolved.relative_to(root.resolve()))
-    except ValueError:
-        relative = str(resolved)
+    relative = (
+        str(resolved.relative_to(root.resolve()))
+        if resolved.is_relative_to(root.resolve())
+        else str(resolved)
+    )
     if resolved.is_file():
         return {
             "path": relative,
@@ -30,7 +41,7 @@ def describe(path: Path, *, root: Path) -> dict[str, Any]:
             "bytes": resolved.stat().st_size,
         }
     if resolved.is_dir():
-        files = [
+        files: list[PlainTree] = [
             describe(child, root=root)
             for child in sorted(resolved.rglob("*"))
             if child.is_file()
@@ -40,13 +51,20 @@ def describe(path: Path, *, root: Path) -> dict[str, Any]:
 
 
 def copy_if_exists(source: Path, destination: Path) -> Path | None:
-    """Copy a run artifact without failing when an optional artifact is absent."""
+    """Copy a run artifact without failing when an optional artifact is absent.
+
+    Args:
+      source: The file or directory to copy; sockets inside are skipped.
+      destination: Where to copy it; its parent is created.
+
+    Returns:
+      copied: The resolved destination, or ``None`` if there was nothing to copy.
+
+    """
     source = source.expanduser().resolve()
-    if not source.exists():
-        return None
     destination = destination.expanduser().resolve()
-    destination.parent.mkdir(parents=True, exist_ok=True)
     if source.is_dir():
+        destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(
             source,
             destination,
@@ -54,21 +72,11 @@ def copy_if_exists(source: Path, destination: Path) -> Path | None:
             ignore=shutil.ignore_patterns("*.sock", "*.sock.lock"),
         )
     elif source.is_file():
+        destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
     else:
         return None
     return destination
 
 
-def write_json(destination: Path, payload: Mapping[str, Any]) -> Path:
-    """Write a stable JSON artifact."""
-    destination = destination.expanduser().resolve()
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(
-        json.dumps(dict(payload), indent=2, sort_keys=True, default=str) + "\n",
-        encoding="utf-8",
-    )
-    return destination
-
-
-__all__ = ["copy_if_exists", "describe", "write_json"]
+__all__ = ["copy_if_exists", "describe"]

@@ -12,82 +12,14 @@ from __future__ import annotations
 from collections.abc import MutableSequence
 from dataclasses import field
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from configgle import Fig, Makeable
 
 from evalarium.benchmarks.core.execution.contracts import (
-    BenchmarkBatchEvaluator,
-    BenchmarkBatchExecutor,
     BenchmarkCaseProvider,
+    PanelEvaluator,
+    PanelExecutor,
 )
-
-
-if TYPE_CHECKING:
-    from evalarium.benchmarks.core.definitions.benchmark import (
-        BenchmarkCase,
-        PanelDefinition,
-    )
-    from evalarium.benchmarks.core.execution.contracts import (
-        BenchmarkExecutionResult,
-        CaseEvaluationResult,
-    )
-
-
-@runtime_checkable
-class PanelExecutorProtocol(Protocol):
-    """Execute one declared panel case for a candidate system."""
-
-    def execute(
-        self,
-        *,
-        panel: PanelDefinition,
-        case: BenchmarkCase,
-        candidate: dict[str, object],
-        runtime: dict[str, object],
-    ) -> BenchmarkExecutionResult:
-        """Execute one declared panel case."""
-        ...
-
-    def execute_panel(
-        self,
-        *,
-        panel: PanelDefinition,
-        cases: tuple[BenchmarkCase, ...],
-        candidate: dict[str, object],
-        runtime: dict[str, object],
-    ) -> BenchmarkExecutionResult:
-        """Optionally execute a stateful native panel as one batch."""
-        ...
-
-
-@runtime_checkable
-class PanelEvaluatorProtocol(Protocol):
-    """Evaluate one raw panel execution result."""
-
-    def evaluate(
-        self,
-        *,
-        panel: PanelDefinition,
-        case: BenchmarkCase,
-        execution: BenchmarkExecutionResult,
-    ) -> CaseEvaluationResult:
-        """Evaluate one raw panel execution result."""
-        ...
-
-    def evaluate_panel(
-        self,
-        *,
-        panel: PanelDefinition,
-        cases: tuple[BenchmarkCase, ...],
-        execution: BenchmarkExecutionResult,
-    ) -> MutableSequence[CaseEvaluationResult]:
-        """Optionally score a stateful native panel as one batch."""
-        ...
-
-
-PanelExecutorBinding = PanelExecutorProtocol | BenchmarkBatchExecutor
-PanelEvaluatorBinding = PanelEvaluatorProtocol | BenchmarkBatchEvaluator
 
 
 class SuiteSpec:
@@ -108,7 +40,9 @@ class SuiteSpec:
 
     def __init__(self, config: Config) -> None:
         if not config.name.strip() or not config.tier.strip():
-            raise ValueError("suite name and tier must not be empty")
+            raise ValueError(
+                "suite name and tier must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.name = config.name
         self.tier = config.tier
         self.panels = config.panels
@@ -128,10 +62,10 @@ class PanelSpec:
         objective: str = ""
         """Capability question measured by this panel."""
 
-        executor: Makeable[PanelExecutorBinding] | None = None
+        executor: Makeable[PanelExecutor] | None = None
         """Injected case-level or native batch executor."""
 
-        evaluator: Makeable[PanelEvaluatorBinding] | None = None
+        evaluator: Makeable[PanelEvaluator] | None = None
         """Injected case-level or native batch evaluator."""
 
         case_provider: Makeable[BenchmarkCaseProvider] | None = None
@@ -142,7 +76,9 @@ class PanelSpec:
 
     def __init__(self, config: Config) -> None:
         if not config.name.strip() or not config.objective.strip():
-            raise ValueError("panel name and objective must not be empty")
+            raise ValueError(
+                "panel name and objective must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.name = config.name
         self.manifest = config.manifest
         self.objective = config.objective
@@ -169,19 +105,25 @@ class CategorySpec:
         manifest: Path | None = None
         """Plain category manifest containing panel facts and provenance refs."""
 
-        panels: MutableSequence[Makeable[PanelSpec]] = field(default_factory=list)
+        panels: MutableSequence[Makeable[PanelSpec]] = field(
+            default_factory=list[Makeable[PanelSpec]],
+        )
         """Panel configurations owned by this category."""
 
     def __init__(self, config: Config) -> None:
         if not config.name.strip() or not config.objective.strip():
-            raise ValueError("category name and objective must not be empty")
+            raise ValueError(
+                "category name and objective must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.name = config.name
         self.objective = config.objective
         self.manifest = config.manifest
         self.panels = tuple(item.make() for item in config.panels)
         panel_names = [panel.name for panel in self.panels]
         if len(panel_names) != len(set(panel_names)):
-            raise ValueError("category panel names must be unique")
+            raise ValueError(
+                "category panel names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
 
 
 class TopicSpec:
@@ -210,11 +152,13 @@ class TopicSpec:
         """Plain provenance manifest for the topic's source lineage."""
 
         categories: MutableSequence[Makeable[CategorySpec]] = field(
-            default_factory=list,
+            default_factory=list[Makeable[CategorySpec]],
         )
         """Capability categories composed by this topic."""
 
-        suites: MutableSequence[Makeable[SuiteSpec]] = field(default_factory=list)
+        suites: MutableSequence[Makeable[SuiteSpec]] = field(
+            default_factory=list[Makeable[SuiteSpec]],
+        )
         """Suite tiers selecting work across this topic's panels."""
 
     def __init__(self, config: Config) -> None:
@@ -223,8 +167,9 @@ class TopicSpec:
             or not config.repo.strip()
             or not config.objective.strip()
         ):
-            raise ValueError("topic name, repo, and objective must not be empty")
-        self.config = config
+            raise ValueError(
+                "topic name, repo, and objective must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.name = config.name
         self.repo = config.repo
         self.objective = config.objective
@@ -235,7 +180,9 @@ class TopicSpec:
         self.categories = tuple(item.make() for item in config.categories)
         category_names = [category.name for category in self.categories]
         if len(category_names) != len(set(category_names)):
-            raise ValueError("topic category names must be unique")
+            raise ValueError(
+                "topic category names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.suites = tuple(item.make() for item in config.suites)
 
 
@@ -246,28 +193,36 @@ class RepoSpec:
         name: str = ""
         """Stable Rekursiv repository identifier."""
 
-        topics: MutableSequence[Makeable[TopicSpec]] = field(default_factory=list)
+        topics: MutableSequence[Makeable[TopicSpec]] = field(
+            default_factory=list[Makeable[TopicSpec]],
+        )
         """Holistic measurement topics owned by this repository."""
 
     def __init__(self, config: Config) -> None:
         if not config.name.strip():
-            raise ValueError("repo name must not be empty")
+            raise ValueError(
+                "repo name must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.name = config.name
         self.topics = tuple(item.make() for item in config.topics)
         topic_names = [topic.name for topic in self.topics]
         if len(topic_names) != len(set(topic_names)):
-            raise ValueError("repo topic names must be unique")
+            raise ValueError(
+                "repo topic names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if any(topic.repo != self.name for topic in self.topics):
-            raise ValueError("repo topics must identify their owning repo")
-
-
-# TopicSpec is the benchmark-level composition object. This alias keeps the
-# public factory name concise while RepoSpec models the ownership level above it.
-BenchmarkSpec = TopicSpec
+            raise ValueError(
+                "repo topics must identify their owning repo",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
 
 
 def standard_suites() -> list[Makeable[SuiteSpec]]:
-    """Return the standard smoke/development/validation/holdout tiers."""
+    """Return the standard suite tiers.
+
+    Returns:
+      suites: Smoke and development, then the protected validation and holdout.
+
+    """
     suites: list[Makeable[SuiteSpec]] = []
     for name, protected in (
         ("smoke", False),
@@ -284,10 +239,7 @@ def standard_suites() -> list[Makeable[SuiteSpec]]:
 
 
 __all__ = [
-    "BenchmarkSpec",
     "CategorySpec",
-    "PanelEvaluatorProtocol",
-    "PanelExecutorProtocol",
     "PanelSpec",
     "RepoSpec",
     "SuiteSpec",

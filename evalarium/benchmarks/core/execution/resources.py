@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Final
 
-from treekle import to_plain
+from treekle import PlainTree, from_plain, to_plain
+
+from evalarium.benchmarks.core.execution.contracts import Record
 
 
-RESOURCE_PHASE_NAMES = ("ingest", "maintenance", "retrieve", "answer", "judge")
+RESOURCE_PHASE_NAMES: Final = ("ingest", "maintenance", "retrieve", "answer", "judge")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PhaseCost:
     """Measured resource consumption for a single benchmark phase."""
 
@@ -22,16 +23,19 @@ class PhaseCost:
     wall_seconds: float | None = None
     calls: int | None = None
 
-    def as_dict(self) -> dict[str, int | float | None]:
-        """Serialize this phase cost to an untagged JSON-safe dictionary."""
-        payload = to_plain(self, dialect="json", target=type(self))
-        assert isinstance(payload, dict)
-        return payload
+    def as_dict(self) -> dict[str, PlainTree]:
+        """Serialize this phase cost to an untagged JSON-safe dictionary.
+
+        Returns:
+          payload: Its measured fields by name; unmeasured ones are left out.
+
+        """
+        return from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ResourcePhases:
-    """Structured resource breakdown matching Doc 19/20 phase keys.
+    """Structured resource breakdown, one ``PhaseCost`` per phase.
 
     Missing measurements stay ``None`` (never coerced to zero).
     """
@@ -42,14 +46,17 @@ class ResourcePhases:
     answer: PhaseCost = field(default_factory=PhaseCost)
     judge: PhaseCost = field(default_factory=PhaseCost)
     storage_bytes: int | None = None
-    extra: Mapping[str, Any] = field(default_factory=dict)
+    extra: Record = field(default_factory=dict[str, PlainTree])
 
-    def as_dict(self) -> dict[str, Any]:
-        """Serialize this record to a JSON-safe dictionary."""
-        payload = to_plain(self, dialect="json", target=type(self))
-        assert isinstance(payload, dict)
-        if not self.extra:
-            payload.pop("extra", None)
+    def as_dict(self) -> dict[str, PlainTree]:
+        """Serialize this record to a JSON-safe dictionary.
+
+        Returns:
+          payload: Its schema, every phase's measured fields, then the other
+            measured fields by name.
+
+        """
+        payload = from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
         return {"schema": "rekursiv.resource_phases.v1", **payload}
 
 

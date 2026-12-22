@@ -3,34 +3,39 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from treekle import to_plain
+import json
+
+from treekle import PlainTree, from_plain, to_plain
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from pathlib import Path
 
     from evalarium.benchmarks.core.definitions.benchmark import BenchmarkDefinition
     from evalarium.benchmarks.core.execution.contracts import CaseEvaluationResult
 
 
-from pathlib import Path
+def write_json(destination: Path, payload: PlainTree) -> Path:
+    """Write ``payload`` as stable, indented JSON.
 
-import json
+    Args:
+      destination: The file to write; its parent is created.
+      payload: The plain data to write.
 
+    Returns:
+      path: The resolved file written.
 
-def write_json(destination: str | Path, value: object) -> None:
-    """Write ``value`` as formatted JSON to ``destination``."""
-    path = Path(destination)
+    """
+    path = destination.expanduser().resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(value, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    path.write_bytes((json.dumps(payload, indent=2, sort_keys=True) + "\n").encode())
+    return path
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PanelReport:
     """Deterministic aggregate for one panel."""
 
@@ -41,14 +46,17 @@ class PanelReport:
     metrics: dict[str, dict[str, float | int]]
     provenance_refs: tuple[str, ...] = ()
 
-    def as_dict(self) -> dict[str, Any]:
-        """Serialize this panel report to an untagged JSON-safe dictionary."""
-        payload = to_plain(self, dialect="json", target=type(self))
-        assert isinstance(payload, dict)
-        return payload
+    def as_dict(self) -> dict[str, PlainTree]:
+        """Serialize this panel report to an untagged JSON-safe dictionary.
+
+        Returns:
+          payload: Its non-default fields by name.
+
+        """
+        return from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkReport:
     """Deterministic aggregate report across benchmark panels."""
 
@@ -59,15 +67,27 @@ class BenchmarkReport:
     expected_cases: int = 0
     observed_cases: int = 0
 
-    def as_dict(self) -> dict[str, Any]:
-        """Serialize this benchmark report to a JSON-safe dictionary."""
-        payload = to_plain(self, dialect="json", target=type(self))
-        assert isinstance(payload, dict)
+    def as_dict(self) -> dict[str, PlainTree]:
+        """Serialize this benchmark report to a JSON-safe dictionary.
+
+        Returns:
+          payload: Its schema, then its non-default fields by name.
+
+        """
+        payload = from_plain(to_plain(self, target=type(self)), dict[str, PlainTree])
         return {"schema": "rekursiv.benchmark_report.v1", **payload}
 
-    def write(self, destination: str | Path) -> None:
-        """Write this report as JSON to ``destination``."""
-        write_json(destination, self.as_dict())
+    def write(self, destination: Path) -> Path:
+        """Write this report as JSON.
+
+        Args:
+          destination: The file to write.
+
+        Returns:
+          path: The resolved file written.
+
+        """
+        return write_json(destination, self.as_dict())
 
 
 def build_benchmark_report(
@@ -76,38 +96,42 @@ def build_benchmark_report(
     *,
     expected_cases: Iterable[str] = (),
 ) -> BenchmarkReport:
-    """Aggregate valid numeric metrics while preserving incomplete cases."""
+    """Aggregate valid numeric metrics while preserving incomplete cases.
+
+    Args:
+      definition: The benchmark the results belong to.
+      results: Every case result.
+      expected_cases: The case ids the run should have produced.
+
+    Returns:
+      report: Per-panel means and counts, and whether the run is complete.
+
+    """
     results = tuple(results)
     grouped: dict[str, list[CaseEvaluationResult]] = {}
-    observed: set[str] = set()
     for result in results:
-        observed.add(result.case_id)
         grouped.setdefault(result.panel, []).append(result)
-    expected = tuple(sorted(set(expected_cases)))
-    missing = tuple(sorted(set(expected) - observed))
-    panel_reports: list[PanelReport] = []
+    observed = {result.case_id for result in results}
+    expected = set(expected_cases)
+    missing = tuple(sorted(expected - observed))
     panel_provenance = {
         panel.identity: panel.provenance_refs for panel in definition.panels
     }
+    panel_reports: list[PanelReport] = []
     for panel_name in sorted(grouped):
         panel_results = grouped[panel_name]
+        counted = [result for result in panel_results if result.counted]
         metric_values: dict[str, list[float]] = {}
-        valid_count = 0
-        invalid_count = 0
-        for result in panel_results:
-            if result.status not in {"complete", "valid"} or result.validity != "valid":
-                invalid_count += 1
-                continue
-            valid_count += 1
+        for result in counted:
             for name, value in result.metrics.items():
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if isinstance(value, int | float) and not isinstance(value, bool):
                     metric_values.setdefault(name, []).append(float(value))
         panel_reports.append(
             PanelReport(
                 panel=panel_name,
                 cases=len(panel_results),
-                valid_cases=valid_count,
-                invalid_cases=invalid_count,
+                valid_cases=len(counted),
+                invalid_cases=len(panel_results) - len(counted),
                 metrics={
                     name: {"mean": sum(values) / len(values), "count": len(values)}
                     for name, values in sorted(metric_values.items())
@@ -115,22 +139,16 @@ def build_benchmark_report(
                 provenance_refs=panel_provenance.get(panel_name, ()),
             ),
         )
-    complete = (
-        not missing
-        and bool(results)
-        and all(
-            result.status in {"complete", "valid"} and result.validity == "valid"
-            for result in results
-        )
-    )
     return BenchmarkReport(
-        definition.name,
-        tuple(panel_reports),
-        complete,
-        missing,
+        benchmark=definition.name,
+        panels=tuple(panel_reports),
+        complete=not missing
+        and bool(results)
+        and all(result.counted for result in results),
+        unavailable_cases=missing,
         expected_cases=len(expected),
         observed_cases=len(observed),
     )
 
 
-__all__ = ["BenchmarkReport", "PanelReport", "build_benchmark_report"]
+__all__ = ["BenchmarkReport", "PanelReport", "build_benchmark_report", "write_json"]

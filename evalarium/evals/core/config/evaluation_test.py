@@ -1,597 +1,672 @@
+from __future__ import annotations
+
 from pathlib import Path
+from typing import TYPE_CHECKING, Self, override
 
-import json
+import sys
 
-from configgle import Fig
+from configgle import Fig, Makes
+from treekle import PlainTree, json_loads
 
-from evalarium.benchmarks.core.execution import (
-    BenchmarkExecutionResult,
-    CaseEvaluationResult,
+import pytest
+
+from evalarium.campaigns.core.config.campaign import (
+    Campaign,
+    PromptBlock,
+    PromptProfile,
 )
-from evalarium.campaigns.core.config import Campaign
-from evalarium.campaigns.core.evidence.receipts import RunReceipt
-from evalarium.evals.core import (
-    BenchmarkRunExecutor,
+from evalarium.campaigns.core.config.runtime import (
+    KnowOpRuntime,
+    NativeRuntimeTarget,
+    RuntimeBinding,
+    SagentSettings,
+    TrackinizerTarget,
+)
+from evalarium.campaigns.core.runtime.results import ExecutionResult
+from evalarium.evals.core.config import evaluation as evaluation_module
+from evalarium.evals.core.config.evaluation import (
     CampaignBenchmarkPipelineExecutor,
-    CandidateManifest,
     EvalComponent,
     Evaluation,
     EvaluationProtocolRunner,
-    TreatmentFactor,
-    TreatmentSpec,
-    build_comparison,
+    ExecutionPlan,
+    NoOpExecutor,
 )
+from evalarium.evals.core.config.treatments import IntegrationBinding, TreatmentSpec
 
 
-def example_benchmark():
-    """Configgle benchmark factory used to test component resolution."""
-    from evalarium.benchmarks.core.config import BenchmarkSpec
-
-    config = BenchmarkSpec.Config()
-    config.name = "example"
-    config.repo = "example"
-    config.objective = "Example benchmark composition."
-    return config
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
-class FakePanelExecutor:
-    class Config(Fig["FakePanelExecutor"]):
-        pass
+class FakeStage:
+    """An executor returning a fixed result, and recording any candidate."""
 
-    def __init__(self, config: Config) -> None:
-        self.config = config
+    class Config(Fig["FakeStage"]):
+        status: str = "complete"
+        """The result's status."""
 
-    def execute(self, *, panel, case, candidate, runtime):
-        del panel, case, candidate, runtime
-        return BenchmarkExecutionResult(status="complete", output={"ok": True})
+        score: float = 0.8
+        """The result's score metric."""
 
-
-class FakePanelEvaluator:
-    class Config(Fig["FakePanelEvaluator"]):
-        pass
+        candidate: bool = False
+        """Whether the stage accepts a campaign candidate."""
 
     def __init__(self, config: Config) -> None:
         self.config = config
 
-    def evaluate(self, *, panel, case, execution):
-        del execution
-        return CaseEvaluationResult(
-            benchmark="example",
-            panel=panel.identity,
-            case_id=case.case_id,
-            split=case.split,
-            status="complete",
-            metrics={"score": 0.75},
-        )
-
-
-class FakeCampaignExecutor:
-    class Config(Fig["FakeCampaignExecutor"]):
-        pass
-
-    def __init__(self, config: Config) -> None:
-        self.config = config
-
-    def execute(self, eval_run, *, run_id, plan=None):
+    def execute(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: ExecutionPlan | None = None,
+    ) -> ExecutionResult:
         del eval_run, plan
-        from evalarium.campaigns.core.runtime.results import ExecutionResult
-
         return ExecutionResult(
-            status="complete",
-            artifacts={"candidate": "/tmp/candidate.json"},
-            metrics={"primary_score": 0.8},
+            status=self.config.status,
+            artifacts={"a": 1},
+            metrics={"score": self.config.score},
+            diagnostics={"d": 1},
+            failure_reason=None if self.config.status == "complete" else "bad",
+            native_ids={"id": run_id},
+            native_revisions={"rev": "r"},
+            input_digests={"in": "x"},
             run_id=run_id,
         )
 
 
-class CandidateCheckingPanelExecutor:
-    class Config(Fig["CandidateCheckingPanelExecutor"]):
+class CandidateStage(FakeStage):
+    """A stage that reports the candidate it was handed."""
+
+    class Config(Makes["CandidateStage"], FakeStage.Config):
+        pass
+
+    def execute_with_candidate(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: ExecutionPlan,
+        candidate: Mapping[str, PlainTree],
+    ) -> ExecutionResult:
+        result = self.execute(eval_run, run_id=run_id, plan=plan)
+        return ExecutionResult(
+            status=result.status,
+            metrics={"saw": sorted(candidate)},
+            run_id=run_id,
+        )
+
+
+class Lifecycle:
+    """A target lifecycle recording the phases it ran."""
+
+    class Config(Fig["Lifecycle"]):
         pass
 
     def __init__(self, config: Config) -> None:
-        self.config = config
+        del config
+        self.ran: list[tuple[str, Path | None]] = []
 
-    def execute(self, *, panel, case, candidate, runtime):
-        del panel, case, runtime
-        from evalarium.benchmarks.core.execution import BenchmarkExecutionResult
+    def preflight(self, *, evidence_dir: Path | None = None) -> dict[str, PlainTree]:
+        self.ran.append(("preflight", evidence_dir))
+        return {"ok": True}
 
-        if candidate["candidate_manifest"]["metrics"]["primary_score"] != 0.8:
-            raise AssertionError("campaign result was not handed to benchmark")
-        if candidate["treatment_factors"].get("backend") != "baseline":
-            raise AssertionError("typed treatment factor was not handed to benchmark")
-        return BenchmarkExecutionResult(status="complete", output={"ok": True})
+    def inspect(self, *, evidence_dir: Path | None = None) -> None:
+        self.ran.append(("inspect", evidence_dir))
 
 
-class FakeCaseProvider:
-    class Config(Fig["FakeCaseProvider"]):
-        pass
-
-    def __init__(self, config: Config) -> None:
-        self.config = config
-
-    def cases(self, *, panel, runtime):
-        del panel, runtime
-        return ()
+def _treatment(name: str = "baseline", *overrides: str) -> TreatmentSpec.Config:
+    config = TreatmentSpec.Config()
+    config.name = name
+    config.description = f"{name} arm."
+    config.overrides = overrides
+    return config
 
 
-def test_eval_can_compose_a_benchmark_without_a_campaign(tmp_path: Path) -> None:
-    skill = tmp_path / "benchmark-skill.md"
-    skill.write_text("Use the benchmark protocol exactly.\n", encoding="utf-8")
-
-    benchmark = EvalComponent.Config()
-    benchmark.kind = "benchmark"
-    benchmark.name = "example/topic"
-    benchmark.factory = "example.benchmarks.configs.topic"
-    benchmark.manifest = tmp_path / "facts.json"
-    benchmark.skills = (skill,)
-
-    cfg = Evaluation.Config()
-    cfg.name = "benchmark-only"
-    cfg.objective = "Measure the example topic."
-    cfg.benchmark = benchmark
-    cfg.treatment.name = "control"
-    cfg.treatment.description = "Control treatment for the benchmark-only eval."
-
-    value = cfg.make()
-
-    assert value.campaign is None
-    assert value.benchmark is not None
-    assert value.benchmark.kind == "benchmark"
-    assert value.benchmark.name == "example/topic"
-    assert value.benchmark.factory == "example.benchmarks.configs.topic"
-    plan = value.prepare_plan(run_id="skill-provenance")
-    assert plan.skill_sources == (str(skill),)
-    assert plan.skill_digests[str(skill)]
+def _component(name: str = "example", kind: str = "benchmark") -> EvalComponent.Config:
+    config = EvalComponent.Config()
+    config.kind = kind
+    config.name = name
+    return config
 
 
-def test_eval_can_register_future_components() -> None:
-    judge = EvalComponent.Config()
-    judge.kind = "judge"
-    judge.name = "example/judge"
-
-    cfg = Evaluation.Config()
-    cfg.name = "future-component"
-    cfg.objective = "Exercise a future evaluation component."
-    cfg.components = {"judge": judge}
-    cfg.treatment.name = "control"
-    cfg.treatment.description = "Control treatment for the component eval."
-
-    value = cfg.make()
-
-    assert value.campaign is None
-    assert value.benchmark is None
-    assert value.components["judge"].kind == "judge"
+def _config(**fields: object) -> Evaluation.Config:
+    config = Evaluation.Config()
+    config.name = "eval"
+    config.objective = "Measure."
+    config.components["example"] = _component()
+    config.treatment = _treatment()
+    for name, value in fields.items():
+        setattr(config, name, value)
+    return config
 
 
-def test_eval_can_compose_named_benchmark_components() -> None:
-    first = EvalComponent.Config()
-    first.kind = "benchmark"
-    first.name = "example/first"
-    second = EvalComponent.Config()
-    second.kind = "benchmark"
-    second.name = "example/second"
-
-    cfg = Evaluation.Config()
-    cfg.name = "multi-benchmark"
-    cfg.objective = "Compose multiple reusable benchmark topics."
-    cfg.benchmarks = {"first": first, "second": second}
-    cfg.treatment.name = "baseline"
-    cfg.treatment.description = "Baseline across both topics."
-
-    value = cfg.make()
-
-    assert tuple(value.benchmarks) == ("first", "second")
-    assert value.benchmark is None
-
-
-def test_eval_declares_many_treatments_and_selects_one_invocation() -> None:
-    baseline = TreatmentSpec.Config()
-    baseline.name = "baseline"
-    baseline.description = "Reference arm."
-    candidate = TreatmentSpec.Config()
-    candidate.name = "candidate"
-    candidate.description = "Changed arm."
-
-    cfg = Evaluation.Config()
-    cfg.name = "ab-protocol"
-    cfg.objective = "Compare two reusable treatment arms."
-    benchmark = EvalComponent.Config()
-    benchmark.kind = "benchmark"
-    benchmark.name = "example/topic"
-    cfg.components = {"benchmark": benchmark}
-    cfg.treatments = [baseline, candidate]
-    cfg.selected_treatment = "candidate"
-
-    value = cfg.make()
-
-    assert tuple(item.name for item in value.treatments) == ("baseline", "candidate")
-    assert value.treatment.name == "candidate"
-
-    receipts = (
-        RunReceipt(
-            campaign_id="ab-protocol",
-            run_id="baseline-1",
-            status="complete",
-            treatment="baseline",
-            metrics={"primary_score": 0.5},
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"name": " "}, "name and objective must not be empty"),
+        ({"primary_metric": " "}, "primary_metric must not be empty"),
+        ({"lifecycle_phases": ("teardown",)}, "unsupported lifecycle phases: teardown"),
+        ({"components": {}}, "at least one campaign, benchmark, or component"),
+        ({"treatment": TreatmentSpec.Config()}, "requires a treatment arm"),
+        (
+            {"treatments": [_treatment("a"), _treatment("a")]},
+            "treatment names must be unique",
         ),
-        RunReceipt(
-            campaign_id="ab-protocol",
-            run_id="candidate-1",
-            status="complete",
-            treatment="candidate",
-            metrics={"primary_score": 0.7},
+        (
+            {"treatments": [_treatment("a")], "selected_treatment": "b"},
+            "selected treatment 'b' is not declared",
         ),
+        (
+            {"treatments": [_treatment("a")]},
+            "invocation treatment 'baseline' is not declared",
+        ),
+    ],
+)
+def test_an_evaluation_is_checked(fields: dict[str, object], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        _config(**fields).make()
+
+
+def test_the_benchmark_name_is_reserved() -> None:
+    config = _config(benchmark=_component("b"))
+    config.benchmarks["benchmark"] = _component("other")
+
+    with pytest.raises(ValueError, match="'benchmark' is reserved"):
+        config.make()
+
+
+def test_a_treatment_must_select_a_known_target() -> None:
+    target = TrackinizerTarget.Config()
+    target.name = "t"
+    runtime = RuntimeBinding.Config()
+    runtime.targets["t"] = target
+    treatment = _treatment()
+    treatment.target_name = "absent"
+
+    with pytest.raises(ValueError, match="selects unknown target 'absent'"):
+        _config(runtime=runtime, treatment=treatment).make()
+    treatment.target_name = "t"
+    evaluation = _config(runtime=runtime, treatment=treatment).make()
+    assert evaluation.selected_target is evaluation.runtime.targets["t"]
+    assert _config().make().selected_target is None
+
+
+def test_components_compose_without_a_campaign() -> None:
+    evaluation = _config(
+        benchmark=_component("single"),
+        benchmarks={"first": _component("first")},
+    ).make()
+
+    assert evaluation.campaign is None
+    assert evaluation.benchmark is not None
+    assert list(evaluation.benchmarks) == ["first", "single"]
+    assert evaluation.components["example"].kind == "benchmark"
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "factory", "message"),
+    [
+        (" ", "n", None, "kind and name must not be empty"),
+        ("k", " ", None, "kind and name must not be empty"),
+        ("k", "n", "module", "module.attribute syntax"),
+        ("k", "n", "a-b.c", "module.attribute syntax"),
+    ],
+)
+def test_a_component_is_checked(
+    kind: str,
+    name: str,
+    factory: str | None,
+    message: str,
+) -> None:
+    config = _component(name, kind)
+    config.factory = factory
+
+    with pytest.raises(ValueError, match=message):
+        config.make()
+
+
+@pytest.mark.parametrize("factory", ["pkg.mod.attr", "pkg.mod:attr"])
+def test_a_component_keeps_its_reference(factory: str) -> None:
+    config = _component()
+    config.factory = factory
+    config.manifest = Path("m.json")
+    config.skills = (Path("s.md"),)
+
+    component = config.make()
+
+    assert (component.factory, component.manifest, component.skills) == (
+        factory,
+        Path("m.json"),
+        (Path("s.md"),),
     )
-    report = build_comparison(value, receipts)
-    assert report.complete is True
-    assert report.winner == "candidate"
 
 
-def test_treatment_overrides_resolve_through_configgle_and_are_hashed() -> None:
-    baseline = TreatmentSpec.Config()
-    baseline.name = "baseline"
-    baseline.description = "Reference arm."
-    candidate = TreatmentSpec.Config()
-    candidate.name = "candidate"
-    candidate.description = "Changed model arm."
-    candidate.overrides = ("runtime.sagent.model=candidate-model",)
+def test_treatments_are_selected_by_name_or_invocation() -> None:
+    declared = [_treatment("a"), _treatment("b")]
 
-    component = EvalComponent.Config()
-    component.kind = "benchmark"
-    component.name = "example"
+    first = _config(treatments=declared, treatment=TreatmentSpec.Config()).make()
+    named = _config(treatments=declared, selected_treatment="b").make()
+    invoked = _config(treatments=declared, treatment=_treatment("b")).make()
 
-    cfg = Evaluation.Config()
-    cfg.name = "typed-treatment-overlay"
-    cfg.objective = "Resolve a typed Configgle treatment overlay."
-    cfg.components = {"example": component}
-    cfg.treatments = [baseline, candidate]
-    cfg.selected_treatment = "candidate"
-
-    value = cfg.make()
-
-    assert value.runtime.sagent.model == "candidate-model"
-    assert value.treatment.overrides == ("runtime.sagent.model=candidate-model",)
-    assert value.base_config_sha256 != value.resolved_config_sha256
-    plan = value.prepare_plan(run_id="overlay-1")
-    assert plan.treatment_overrides == ("runtime.sagent.model=candidate-model",)
-    assert plan.base_config_sha256 != plan.resolved_config_sha256
-
-
-def test_protocol_runner_resolves_and_runs_each_treatment() -> None:
-    baseline = TreatmentSpec.Config()
-    baseline.name = "baseline"
-    baseline.description = "Reference arm."
-    candidate = TreatmentSpec.Config()
-    candidate.name = "candidate"
-    candidate.description = "Changed model arm."
-    candidate.overrides = ("runtime.sagent.model=candidate-model",)
-
-    component = EvalComponent.Config()
-    component.kind = "benchmark"
-    component.name = "example"
-
-    cfg = Evaluation.Config()
-    cfg.name = "protocol-runner"
-    cfg.objective = "Run all declared treatment arms."
-    cfg.components = {"example": component}
-    cfg.treatments = [baseline, candidate]
-
-    receipts = EvaluationProtocolRunner.run(cfg, run_id_prefix="protocol-1")
-
-    assert tuple(receipt.treatment for receipt in receipts) == ("baseline", "candidate")
-    assert tuple(receipt.run_id for receipt in receipts) == (
-        "protocol-1-baseline",
-        "protocol-1-candidate",
+    assert [item.name for item in first.treatments] == ["a", "b"]
+    assert (first.treatment.name, named.treatment.name, invoked.treatment.name) == (
+        "a",
+        "b",
+        "b",
     )
-    assert receipts[1].provenance["treatment_overrides"] == [
-        "runtime.sagent.model=candidate-model",
+
+
+def test_treatment_overrides_resolve_and_are_hashed() -> None:
+    config = _config(
+        treatments=[_treatment("a"), _treatment("b", "runtime.sagent.model=m")],
+        selected_treatment="b",
+    )
+
+    evaluation = config.make()
+    plan = evaluation.prepare_plan(run_id="r")
+
+    assert evaluation.runtime.sagent.model == "m"
+    assert evaluation.treatment_overrides == ("runtime.sagent.model=m",)
+    assert plan.base_config_sha256 == evaluation.base_config_sha256
+    assert evaluation.base_config_sha256 != evaluation.resolved_config_sha256
+
+
+def _write(path: Path, text: str) -> Path:
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _profile(*blocks: tuple[str, Path, str]) -> PromptProfile.Config:
+    config = PromptProfile.Config()
+    for block_id, path, separator in blocks:
+        block = PromptBlock.Config()
+        block.id = block_id
+        block.path = path
+        block.separator_before = separator
+        config.blocks.append(block)
+    return config
+
+
+def _campaign(tmp_path: Path) -> Campaign.Config:
+    config = Campaign.Config()
+    config.name = "camp"
+    config.description = "d"
+    config.substrate_owner = "o"
+    config.substrate_factory = "m:f"
+    config.prompt = _write(tmp_path / "campaign.md", "C")
+    config.skills = (_write(tmp_path / "c-skill.md", "cs"), tmp_path / "absent.md")
+    return config
+
+
+def test_the_prompt_composes_every_source_in_order(tmp_path: Path) -> None:
+    treatment = _treatment()
+    treatment.prompt_profile = _profile(("t", _write(tmp_path / "t.md", "T"), " | "))
+    treatment.prompt = _write(tmp_path / "tp.md", "P")
+    config = _config(
+        campaign=_campaign(tmp_path),
+        prompt_profile=_profile(
+            ("e", _write(tmp_path / "e.md", "E"), " + "),
+            ("gone", tmp_path / "gone.md", " ? "),
+        ),
+        prompts=(_write(tmp_path / "x.md", "X"),),
+        treatment=treatment,
+    )
+
+    rendered, sources, digest = config.make().render_prompt()
+
+    assert rendered == "C + E\n\nX | T\n\nP"
+    assert [Path(source).name for source in sources] == [
+        "campaign.md",
+        "e.md",
+        "x.md",
+        "t.md",
+        "tp.md",
     ]
-    assert (
-        receipts[0].provenance["resolved_config_sha256"]
-        != receipts[1].provenance["resolved_config_sha256"]
+    assert digest is not None
+
+
+def test_an_empty_prompt_has_no_digest() -> None:
+    assert _config().make().render_prompt() == ("", (), None)
+
+
+def test_inputs_and_skills_are_hashed_when_present(tmp_path: Path) -> None:
+    component = _component()
+    component.skills = (_write(tmp_path / "k.md", "k"),)
+    config = _config(
+        campaign=_campaign(tmp_path),
+        inputs=(_write(tmp_path / "in.json", "{}"), tmp_path / "absent.json"),
+        skills=(tmp_path / "c-skill.md",),
+        components={"example": component},
     )
+
+    evaluation = config.make()
+
+    assert list(evaluation.compute_input_digests()) == ["in.json"]
+    assert [path.name for path in evaluation.declared_skill_paths()] == [
+        "c-skill.md",
+        "absent.md",
+        "k.md",
+    ]
+    assert [Path(path).name for path in evaluation.compute_skill_digests()] == [
+        "c-skill.md",
+        "k.md",
+    ]
+
+
+def _session(plan: ExecutionPlan) -> Mapping[str, str]:
+    return {"RUN": plan.run_id}
+
+
+def _empty_session(plan: ExecutionPlan) -> Mapping[str, str]:
+    del plan
+    return {}
+
+
+def test_the_plan_gathers_environments_and_limits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = RuntimeBinding.Config()
+    runtime.values["time_limit"] = "1m"
+    knowop = KnowOpRuntime.Config()
+    knowop.session_environment["BASE"] = "1"
+    runtime.knowop = knowop
+    runtime.launcher_environment["L"] = "1"
+    integration = IntegrationBinding.Config()
+    integration.name = "i"
+    integration.session_env_builder = _session
+    quiet = IntegrationBinding.Config()
+    quiet.name = "q"
+    quiet.session_env_builder = _empty_session
+    treatment = _treatment()
+    treatment.integrations.extend([integration, quiet])
+    evaluation = _config(
+        runtime=runtime,
+        treatment=treatment,
+        output_dir=tmp_path,
+    ).make()
+
+    plan = evaluation.prepare_plan(run_id="r", native_revisions={"priml": "abc"})
+
+    assert plan.output_dir == tmp_path / "eval" / "baseline" / "r"
+    assert plan.session_env == {"BASE": "1", "RUN": "r"}
+    assert plan.launcher_env["L"] == "1"
+    assert plan.timeout_seconds == 60.0
+    assert plan.native_revisions == {"priml": "abc"}
+    monkeypatch.delenv("PATH")
+    unchanged = _config(runtime=runtime).make().prepare_plan(run_id="r")
+    assert unchanged.launcher_env == {"L": "1"}
+    assert unchanged.output_dir == Path(".runs/eval/baseline/r")
+
+
+def test_the_default_executor_is_a_dry_run(tmp_path: Path) -> None:
+    receipt = _config(output_dir=tmp_path).make().run(run_id="r")
+
+    assert (receipt.status, receipt.treatment, receipt.eval_id) == (
+        "dry_run",
+        "baseline",
+        "eval",
+    )
+    assert receipt.provenance["primary_metric"] == "primary_score"
+    written = json_loads((tmp_path / "r.json").read_text(), dict[str, PlainTree])
+    assert written["run_id"] == "r"
+    assert NoOpExecutor.Config().make().note.startswith("No executor injected")
+
+
+def _checked(plan: ExecutionPlan) -> None:
+    if plan.run_id == "refused":
+        raise RuntimeError("integration refused")
+
+
+def test_a_run_records_its_full_provenance(tmp_path: Path) -> None:
+    integration = IntegrationBinding.Config()
+    integration.name = "i"
+    integration.preflight_check = _checked
+    treatment = _treatment()
+    treatment.integrations.append(integration)
+    treatment.prompt = _write(tmp_path / "p.md", "P")
+    treatment.sagent = SagentSettings.Config()
+    treatment.sagent.model_provider = "openai"
+    treatment.sagent.model = "m"
+    native = NativeRuntimeTarget.Config()
+    native.owner = "x"
+    native.revision = "r"
+    native.repository = tmp_path / "absent"
+    native.python = Path(sys.executable)
+    runtime = RuntimeBinding.Config()
+    runtime.native_runtimes["x"] = native
+    stage = FakeStage.Config()
+    config = _config(
+        treatment=treatment,
+        executor=stage,
+        lifecycle=Lifecycle.Config(),
+        lifecycle_phases=("preflight", "inspect"),
+        skills=(_write(tmp_path / "s.md", "s"),),
+        output_dir=tmp_path / "out",
+        runtime=runtime,
+    )
+
+    receipt = config.make().run(run_id="r")
+
+    assert receipt.metrics == {"score": 0.8}
+    assert receipt.native_revisions == {"rev": "r"}
+    assert receipt.input_digests == {"in": "x"}
+    provenance = receipt.provenance
+    assert provenance["sagent_model"] == "openai/m"
+    assert provenance["prompt_sources"] == [str(tmp_path / "p.md")]
+    assert provenance["skill_sources"] == [str(tmp_path / "s.md")]
+    assert provenance["lifecycle"] == {"preflight": {"ok": True}}
+    assert provenance["diagnostics"] == {"d": 1}
+    with pytest.raises(RuntimeError, match="integration refused"):
+        config.make().run(run_id="refused")
+    runtime.require_native_runtimes = True
+    with pytest.raises(RuntimeError, match="native runtime 'x' is invalid"):
+        config.make().run(run_id="r2")
+
+
+def test_validated_native_runtimes_pin_their_revisions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    validated: list[list[str]] = []
+
+    def validate(runtimes: Mapping[str, NativeRuntimeTarget]) -> None:
+        validated.append(list(runtimes))
+
+    monkeypatch.setattr(evaluation_module, "validate_native_runtimes", validate)
+    native = NativeRuntimeTarget.Config()
+    native.owner = "x"
+    native.revision = "abc"
+    native.repository = tmp_path
+    native.python = Path(sys.executable)
+    runtime = RuntimeBinding.Config()
+    runtime.native_runtimes["x"] = native
+    runtime.require_native_runtimes = True
+
+    receipt = _config(runtime=runtime).make().run(run_id="r")
+
+    assert validated == [["x"]]
+    assert receipt.native_revisions == {"x": "abc"}
+
+
+class Exploding:
+    """An executor that always fails."""
+
+    class Config(Fig["Exploding"]):
+        pass
+
+    def __init__(self, config: Config) -> None:
+        del config
+
+    def execute(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: ExecutionPlan | None = None,
+    ) -> ExecutionResult:
+        """Raise instead of executing."""
+        del eval_run, run_id, plan
+        raise RuntimeError("boom")
+
+
+def test_post_phases_run_even_when_the_executor_fails(tmp_path: Path) -> None:
+    evaluation = _config(
+        executor=Exploding.Config(),
+        lifecycle=Lifecycle.Config(),
+        lifecycle_phases=("inspect",),
+        output_dir=tmp_path,
+    ).make()
+
+    with pytest.raises(RuntimeError, match="boom"):
+        evaluation.run(run_id="r")
+    assert isinstance(evaluation.lifecycle, Lifecycle)
+    assert evaluation.lifecycle.ran == [
+        ("inspect", tmp_path / "eval/baseline/r/lifecycle"),
+    ]
+
+
+def test_a_pipeline_needs_both_stages() -> None:
+    with pytest.raises(ValueError, match="requires campaign and benchmark"):
+        CampaignBenchmarkPipelineExecutor.Config().make()
+
+
+def _pipeline(
+    campaign_status: str = "complete",
+    benchmark: FakeStage.Config | None = None,
+    *,
+    keep_going: bool = False,
+) -> CampaignBenchmarkPipelineExecutor.Config:
+    config = CampaignBenchmarkPipelineExecutor.Config()
+    campaign = FakeStage.Config()
+    campaign.status = campaign_status
+    config.campaign = campaign
+    config.benchmark = benchmark or FakeStage.Config()
+    config.run_benchmark_after_campaign_failure = keep_going
+    return config
+
+
+def test_a_pipeline_merges_both_stages(tmp_path: Path) -> None:
+    receipt = _config(executor=_pipeline(), output_dir=tmp_path).make().run(run_id="r")
+
+    assert receipt.status == "complete"
+    assert receipt.metrics == {"campaign.score": 0.8, "benchmark.score": 0.8}
+    assert receipt.native_ids == {"campaign.id": "r", "benchmark.id": "r"}
+    assert receipt.artifacts == {"campaign": {"a": 1}, "benchmark": {"a": 1}}
+
+
+def test_a_pipeline_hands_the_candidate_to_a_candidate_stage(tmp_path: Path) -> None:
+    campaign = _campaign(tmp_path)
+    campaign.prompt = None
+    evaluation = _config(
+        campaign=campaign,
+        executor=_pipeline(benchmark=CandidateStage.Config()),
+    ).make()
+
+    result = evaluation.executor.execute(evaluation, run_id="r")
+
+    assert result.metrics["benchmark.saw"] == ["candidate_manifest"]
+
+
+def test_an_incomplete_benchmark_makes_the_pipeline_incomplete() -> None:
+    benchmark = FakeStage.Config()
+    benchmark.status = "failed"
+    evaluation = _config(executor=_pipeline(benchmark=benchmark)).make()
+
+    result = evaluation.executor.execute(evaluation, run_id="r")
+
+    assert (result.status, result.failure_reason) == ("incomplete", "bad")
+
+
+def test_a_failed_campaign_stops_the_pipeline_unless_told_not_to() -> None:
+    stopped = _config(executor=_pipeline("failed")).make()
+    continued = _config(executor=_pipeline("failed", keep_going=True)).make()
+
+    stop = stopped.executor.execute(stopped, run_id="r")
+    keep = continued.executor.execute(continued, run_id="r")
+
+    assert (stop.status, stop.metrics) == ("failed", {"campaign.score": 0.8})
+    assert "benchmark" not in stop.artifacts
+    assert keep.status == "failed"
+    assert keep.metrics["benchmark.score"] == 0.8
+
+
+def test_the_protocol_runner_runs_every_arm() -> None:
+    config = _config(
+        treatments=[_treatment("a"), _treatment("b", "runtime.sagent.model=m")],
+        treatment=TreatmentSpec.Config(),
+    )
+
+    receipts = EvaluationProtocolRunner.run(config, run_id_prefix="p")
+
+    assert [receipt.run_id for receipt in receipts] == ["p-a", "p-b"]
+    assert receipts[1].provenance["treatment_overrides"] == ["runtime.sagent.model=m"]
     assert (
         receipts[0].provenance["base_config_sha256"]
         == receipts[1].provenance["base_config_sha256"]
     )
+    single = EvaluationProtocolRunner.run(_config())
+    assert [receipt.run_id for receipt in single] == ["eval-baseline"]
 
 
-def test_protocol_runner_accepts_explicit_treatment_fields() -> None:
-    baseline = TreatmentSpec.Config()
-    baseline.name = "baseline"
-    baseline.description = "Reference arm."
-    candidate = TreatmentSpec.Config()
-    candidate.name = "candidate"
-    candidate.description = "Changed arm."
+def test_arms_may_differ_only_where_they_declare() -> None:
+    declared = _treatment("b", "runtime.sagent.model=m")
+    sneaky = _treatment("b")
+    sneaky.target_name = "t"
+    differing = _treatment("b")
+    differing.prompt = Path("b.md")
 
-    component = EvalComponent.Config()
-    component.kind = "benchmark"
-    component.name = "example"
-
-    cfg = Evaluation.Config()
-    cfg.name = "control-enforcement"
-    cfg.objective = "Reject accidental differences."
-    cfg.components = {"example": component}
-    cfg.treatments = [baseline, candidate]
-
-    # Both arms share the protocol tree, so the runner accepts this baseline.
-    EvaluationProtocolRunner.validate_controls(cfg)
-
-    candidate.prompt = Path("candidate-treatment.md")
-    EvaluationProtocolRunner.validate_controls(cfg)
-
-
-def test_eval_runs_treekle_benchmark_through_configgle_executor(tmp_path: Path) -> None:
-    manifest = tmp_path / "benchmark.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "schema": "rekursiv.benchmark.v1",
-                "name": "example",
-                "objective": "Measure one example panel.",
-                "components": [{"name": "example", "tasks": ["case"]}],
-                "panels": [
-                    {
-                        "name": "panel",
-                        "category": "example",
-                        "objective": "Measure one example panel.",
-                        "cases": [{"case_id": "case-1", "split": "development"}],
-                    },
-                ],
-            },
-        ),
-        encoding="utf-8",
-    )
-
-    benchmark = EvalComponent.Config()
-    benchmark.kind = "benchmark"
-    benchmark.name = "example"
-    benchmark.factory = "evalarium.evals.core.config.evaluation_test.example_benchmark"
-    benchmark.manifest = manifest
-
-    executor = BenchmarkRunExecutor.Config()
-    executor.executors = {"example/panel": FakePanelExecutor.Config()}
-    executor.evaluators = {"example/panel": FakePanelEvaluator.Config()}
-
-    cfg = Evaluation.Config()
-    cfg.name = "benchmark-execution"
-    cfg.objective = "Run the example benchmark through the eval boundary."
-    cfg.benchmark = benchmark
-    cfg.executor = executor
-    cfg.output_dir = tmp_path / "runs"
-    cfg.treatment.name = "baseline"
-    cfg.treatment.description = "Benchmark baseline."
-
-    receipt = cfg.make().run(run_id="benchmark-1")
-
-    assert receipt.status == "complete"
-    assert receipt.metrics["example:example/panel.score"] == 0.75
-    assert Path(receipt.artifacts["benchmark_report"]).is_file()
-
-
-def test_eval_runs_multiple_named_benchmarks(tmp_path: Path) -> None:
-    manifests = []
-    for name in ("first", "second"):
-        manifest = tmp_path / f"{name}.json"
-        manifest.write_text(
-            json.dumps(
-                {
-                    "schema": "rekursiv.benchmark.v1",
-                    "name": name,
-                    "objective": f"Measure {name}.",
-                    "components": [{"name": name, "tasks": ["case"]}],
-                    "panels": [
-                        {
-                            "name": "panel",
-                            "category": name,
-                            "objective": f"Measure {name}.",
-                            "cases": [{"case_id": f"{name}-1"}],
-                        },
-                    ],
-                },
-            ),
-            encoding="utf-8",
-        )
-        manifests.append(manifest)
-
-    components = {}
-    for name, manifest in zip(("first", "second"), manifests, strict=True):
-        component = EvalComponent.Config()
-        component.kind = "benchmark"
-        component.name = name
-        component.factory = (
-            "evalarium.evals.core.config.evaluation_test.example_benchmark"
-        )
-        component.manifest = manifest
-        components[name] = component
-
-    executor = BenchmarkRunExecutor.Config()
-    executor.executors = {
-        "first/panel": FakePanelExecutor.Config(),
-        "second/panel": FakePanelExecutor.Config(),
-    }
-    executor.evaluators = {
-        "first/panel": FakePanelEvaluator.Config(),
-        "second/panel": FakePanelEvaluator.Config(),
-    }
-
-    cfg = Evaluation.Config()
-    cfg.name = "multi-benchmark-execution"
-    cfg.objective = "Run multiple benchmark components through one eval."
-    cfg.benchmarks = components
-    cfg.executor = executor
-    cfg.output_dir = tmp_path / "runs"
-    cfg.treatment.name = "baseline"
-    cfg.treatment.description = "Baseline across multiple benchmarks."
-
-    receipt = cfg.make().run(run_id="multi-benchmark-1")
-
-    assert receipt.status == "complete"
-    reports = receipt.artifacts["benchmark_reports"]
-    assert set(reports) == {"first", "second"}
-    assert all(Path(path).is_file() for path in reports.values())
-
-
-def test_eval_pipeline_passes_campaign_result_to_benchmark(tmp_path: Path) -> None:
-    manifest = tmp_path / "benchmark.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "schema": "rekursiv.benchmark.v1",
-                "name": "example",
-                "objective": "Measure one example panel.",
-                "components": [{"name": "example", "tasks": ["case"]}],
-                "panels": [
-                    {
-                        "name": "panel",
-                        "category": "example",
-                        "objective": "Measure one example panel.",
-                        "cases": [{"case_id": "case-1"}],
-                    },
-                ],
-            },
-        ),
-        encoding="utf-8",
-    )
-
-    campaign = Campaign.Config()
-    campaign.name = "example-campaign"
-    campaign.description = "Produce a candidate for the benchmark."
-    campaign.substrate_owner = "example"
-    campaign.substrate_factory = "example.substrate.factory"
-
-    benchmark = EvalComponent.Config()
-    benchmark.kind = "benchmark"
-    benchmark.name = "example"
-    benchmark.manifest = manifest
-
-    benchmark_executor = BenchmarkRunExecutor.Config()
-    benchmark_executor.executors = {
-        "example/panel": CandidateCheckingPanelExecutor.Config(),
-    }
-    benchmark_executor.evaluators = {"example/panel": FakePanelEvaluator.Config()}
-
-    pipeline = CampaignBenchmarkPipelineExecutor.Config()
-    pipeline.campaign = FakeCampaignExecutor.Config()
-    pipeline.benchmark = benchmark_executor
-
-    cfg = Evaluation.Config()
-    cfg.name = "campaign-benchmark-pipeline"
-    cfg.objective = "Run a campaign and measure its candidate with a benchmark."
-    cfg.campaign = campaign
-    cfg.benchmark = benchmark
-    cfg.executor = pipeline
-    cfg.output_dir = tmp_path / "runs"
-    cfg.treatment.name = "baseline"
-    cfg.treatment.description = "Pipeline baseline."
-    backend_factor = TreatmentFactor.Config()
-    backend_factor.name = "backend"
-    backend_factor.value = "baseline"
-    cfg.treatment.factors = [backend_factor]
-
-    receipt = cfg.make().run(run_id="pipeline-1")
-
-    assert receipt.status == "complete"
-    assert receipt.metrics["campaign.primary_score"] == 0.8
-    assert receipt.metrics["benchmark.example:example/panel.score"] == 0.75
-    assert set(receipt.artifacts) == {"campaign", "benchmark"}
-
-
-def test_candidate_manifest_round_trips_through_treekle() -> None:
-    manifest = CandidateManifest(
-        evaluation_id="eval-1",
-        run_id="run-1",
-        campaign="campaign-1",
-        status="complete",
-        artifacts={"candidate": "candidate.json"},
-        metrics={"score": 0.8},
-    )
-
-    rebuilt = CandidateManifest.from_dict(manifest.as_dict())
-
-    assert rebuilt == manifest
-
-
-def test_treatment_factors_are_typed_and_lookupable() -> None:
-    factor = TreatmentFactor.Config()
-    factor.name = "backend"
-    factor.value = "candidate"
-    treatment = TreatmentSpec.Config()
-    treatment.name = "candidate"
-    treatment.description = "Candidate backend."
-    treatment.factors = [factor]
-
-    resolved = treatment.make()
-
-    assert resolved.factor("backend") == "candidate"
-    assert resolved.factor("missing", "default") == "default"
-    assert resolved.factor_values() == {"backend": "candidate"}
-
-
-def test_benchmark_bridge_discovers_configgle_panel_bindings() -> None:
-    from evalarium.benchmarks.core.config import BenchmarkSpec, CategorySpec, PanelSpec
-
-    panel = PanelSpec.Config()
-    panel.name = "panel"
-    panel.objective = "Measure the panel."
-    panel.executor = FakePanelExecutor.Config()
-    panel.evaluator = FakePanelEvaluator.Config()
-    panel.case_provider = FakeCaseProvider.Config()
-    category = CategorySpec.Config()
-    category.name = "category"
-    category.objective = "Measure the category."
-    category.panels = [panel]
-    topic = BenchmarkSpec.Config()
-    topic.name = "topic"
-    topic.repo = "example"
-    topic.objective = "Measure the topic."
-    topic.categories = [category]
-
-    composed = topic.make()
-    executors, evaluators, providers = BenchmarkRunExecutor._topic_bindings(composed)
-
-    assert set(executors) == {"category/panel"}
-    assert set(evaluators) == {"category/panel"}
-    assert set(providers) == {"category/panel"}
-
-
-def test_eval_core_comparison_preserves_resolved_config_hashes() -> None:
-    baseline = TreatmentSpec.Config()
-    baseline.name = "baseline"
-    baseline.description = "Reference arm."
-    candidate = TreatmentSpec.Config()
-    candidate.name = "candidate"
-    candidate.description = "Candidate arm."
-    component = EvalComponent.Config()
-    component.kind = "benchmark"
-    component.name = "example"
-    cfg = Evaluation.Config()
-    cfg.name = "comparison"
-    cfg.objective = "Compare receipt provenance."
-    cfg.components = {"example": component}
-    cfg.treatments = [baseline, candidate]
-    definition = cfg.make()
-    receipts = (
-        RunReceipt(
-            campaign_id="comparison",
-            run_id="b",
-            status="complete",
-            treatment="baseline",
-            metrics={"primary_score": 0.5},
-            provenance={"resolved_config_sha256": "hash-b"},
-        ),
-        RunReceipt(
-            campaign_id="comparison",
-            run_id="c",
-            status="complete",
-            treatment="candidate",
-            metrics={"primary_score": 0.7},
-            provenance={"resolved_config_sha256": "hash-c"},
+    EvaluationProtocolRunner.validate_controls(
+        _config(
+            treatments=[_treatment("a"), declared],
+            treatment=TreatmentSpec.Config(),
         ),
     )
+    EvaluationProtocolRunner.validate_controls(
+        _config(
+            treatments=[_treatment("a"), differing],
+            treatment=TreatmentSpec.Config(),
+        ),
+    )
+    other = _config(treatments=[_treatment("a"), _treatment("b")])
+    other.treatment = TreatmentSpec.Config()
+    other.controls["c"] = 1
+    other.inputs = (Path("i.json"),)
+    EvaluationProtocolRunner.validate_controls(other)
+    derived = _config(
+        treatments=[_treatment("a"), _treatment("b", "lifecycle.source=changed")],
+        treatment=TreatmentSpec.Config(),
+        lifecycle=Mirror.Config(),
+    )
+    with pytest.raises(
+        ValueError,
+        match=r"differ outside declared overrides: a vs b: lifecycle.derived",
+    ):
+        EvaluationProtocolRunner.validate_controls(derived)
 
-    report = build_comparison(definition, receipts, require_all_treatments=True)
 
-    assert report.winner == "candidate"
-    assert report.config_hashes == (("baseline", "hash-b"), ("candidate", "hash-c"))
+class Mirror:
+    """A component whose finalize copies one field into another."""
+
+    class Config(Fig["Mirror"]):
+        source: str = ""
+        """The field overrides set."""
+
+        derived: str = ""
+        """A copy of ``source``, derived at finalize."""
+
+        @override
+        def finalize(self) -> Self:
+            self.derived = self.source
+            return super().finalize()
+
+    def __init__(self, config: Config) -> None:
+        self.config = config
+
+
+if __name__ == "__main__":
+    from evalarium.lib.testing.runner import test_main
+
+    test_main(__file__)

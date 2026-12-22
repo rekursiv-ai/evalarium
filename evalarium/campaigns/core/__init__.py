@@ -40,12 +40,11 @@ from evalarium.campaigns.core.evidence import (
     load_receipts,
     merge_receipts,
     resolve_input,
-    sha256,
     verify_input,
     verify_inputs,
     write_manifest,
 )
-from evalarium.campaigns.core.runtime.execution import NativeRunOptions, run, run_native
+from evalarium.campaigns.core.runtime.execution import NativeRunOptions, run_native
 from evalarium.campaigns.core.runtime.executors import (
     KnowOpNativeExecutor,
     PriMLNativeExecutor,
@@ -95,10 +94,8 @@ __all__ = [
     "normalize_execution_result",
     "probe_trackinizer_server",
     "resolve_input",
-    "run",
     "run_knowop",
     "run_native",
-    "sha256",
     "tool_args",
     "validate_knowop_connection",
     "validate_native_factory",

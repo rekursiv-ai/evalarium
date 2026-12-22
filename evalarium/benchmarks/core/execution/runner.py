@@ -9,19 +9,17 @@ deterministic fixture adapters at the boundary.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from evalarium.benchmarks.core.definitions.benchmark import (
-    BenchmarkCase,
-    BenchmarkDefinition,
-    PanelDefinition,
-)
+from evalarium.benchmarks.core.definitions.benchmark import BenchmarkDefinition
 from evalarium.benchmarks.core.execution.contracts import (
+    BenchmarkBatchEvaluator,
+    BenchmarkBatchExecutor,
     BenchmarkCaseProvider,
-    BenchmarkEvaluator,
     BenchmarkExecutionResult,
-    BenchmarkExecutor,
     CaseEvaluationResult,
+    PanelEvaluator,
+    PanelExecutor,
 )
 from evalarium.benchmarks.core.reporting.reports import (
     BenchmarkReport,
@@ -32,8 +30,13 @@ from evalarium.benchmarks.core.reporting.reports import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from evalarium.benchmarks.core.definitions.benchmark import (
+        BenchmarkCase,
+        PanelDefinition,
+    )
 
-@dataclass(frozen=True, slots=True)
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BenchmarkRun:
     """Case results and aggregate report from one benchmark invocation."""
 
@@ -45,145 +48,167 @@ class BenchmarkRun:
 def run_benchmark(
     definition: BenchmarkDefinition,
     *,
-    executors: Mapping[str, BenchmarkExecutor],
-    evaluators: Mapping[str, BenchmarkEvaluator],
-    candidate: Mapping[str, Any] | None = None,
-    runtime: Mapping[str, Any] | None = None,
+    executors: Mapping[str, PanelExecutor],
+    evaluators: Mapping[str, PanelEvaluator],
+    candidate: Mapping[str, object] | None = None,
+    runtime: Mapping[str, object] | None = None,
     panels: Iterable[PanelDefinition] | None = None,
     case_providers: Mapping[str, BenchmarkCaseProvider] | None = None,
 ) -> BenchmarkRun:
     """Execute all selected panel cases and produce a deterministic report.
 
-    Executor/evaluator lookup is explicit by qualified panel identity. The
-    local panel name remains a compatibility fallback for legacy definitions;
-    benchmark packages can therefore share names across categories without
-    importing native systems into the core.
-    Adapter exceptions become invalid case results with provenance preserved in
-    the result rather than aborting the whole panel suite.
+    Adapters are looked up by qualified panel identity, then by the local panel
+    name, so benchmark packages can share names across categories without
+    importing native systems into the core. An adapter exception becomes an
+    invalid result for each affected case rather than aborting the run.
+
+    Args:
+      definition: The benchmark to run.
+      executors: Each panel's executor, by identity or name.
+      evaluators: Each panel's evaluator, by identity or name.
+      candidate: The system under test.
+      runtime: Run-wide settings.
+      panels: The panels to run; all of the definition's by default.
+      case_providers: Panels whose cases come from a provider, by identity or
+        name; the rest run their declared cases.
+
+    Returns:
+      run: Every case result and their report.
+
     """
-    selected_panels = tuple(panels if panels is not None else definition.panels)
     candidate = candidate or {}
     runtime = runtime or {}
     case_providers = case_providers or {}
     expected_cases: list[str] = []
     results: list[CaseEvaluationResult] = []
-
-    for panel in selected_panels:
-        executor = executors.get(panel.identity) or executors.get(panel.name)
-        evaluator = evaluators.get(panel.identity) or evaluators.get(panel.name)
-        case_provider = case_providers.get(panel.identity) or case_providers.get(
-            panel.name,
-        )
+    for panel in definition.panels if panels is None else panels:
+        provider = case_providers.get(panel.identity) or case_providers.get(panel.name)
         cases = (
-            tuple(case_provider.cases(panel=panel, runtime=runtime))
-            if case_provider is not None
-            else panel.cases
+            panel.cases
+            if provider is None
+            else tuple(provider.cases(panel=panel, runtime=runtime))
         )
-        batch_executor = getattr(executor, "execute_panel", None)
-        batch_evaluator = getattr(evaluator, "evaluate_panel", None)
-        if batch_executor is not None or batch_evaluator is not None:
-            if not callable(batch_executor) or not callable(batch_evaluator):
-                reason = (
-                    "panel batch adapters must provide both execute_panel and "
-                    "evaluate_panel"
-                )
-                results.extend(
-                    _failed_result(definition, panel, case, reason) for case in cases
-                )
-                expected_cases.extend(case.case_id for case in cases)
-                continue
-            expected_cases.extend(case.case_id for case in cases)
-            try:
-                execution = batch_executor(
-                    panel=panel,
-                    cases=cases,
-                    candidate=candidate,
-                    runtime=runtime,
-                )
-                if not isinstance(execution, BenchmarkExecutionResult):
-                    raise TypeError(
-                        "panel batch executor must return BenchmarkExecutionResult",
-                    )
-                batch_results = tuple(
-                    batch_evaluator(panel=panel, cases=cases, execution=execution),
-                )
-                by_case = {result.case_id: result for result in batch_results}
-                if len(by_case) != len(batch_results):
-                    raise ValueError(
-                        "panel batch evaluator returned duplicate case ids",
-                    )
-                for case in cases:
-                    result = by_case.get(case.case_id)
-                    if result is None:
-                        result = _failed_result(
-                            definition,
-                            panel,
-                            case,
-                            "panel batch evaluator omitted the declared case",
-                        )
-                    results.append(_normalize_result(result, panel))
-            except Exception as error:  # adapter failures are reportable case failures  # noqa: BLE001
-                results.extend(
-                    _failed_result(definition, panel, case, str(error))
-                    for case in cases
-                )
-            continue
-        for case in cases:
-            expected_cases.append(case.case_id)
-            if executor is None or evaluator is None:
-                results.append(
-                    _failed_result(
-                        definition,
-                        panel,
-                        case,
-                        "panel executor and evaluator must both be registered",
-                    ),
-                )
-                continue
-            try:
-                execution = executor.execute(
-                    panel=panel,
-                    case=case,
-                    candidate=candidate,
-                    runtime=runtime,
-                )
-                if not isinstance(execution, BenchmarkExecutionResult):
-                    raise TypeError("executor must return BenchmarkExecutionResult")  # noqa: TRY301 -- enforce protected suite guard
-                result = evaluator.evaluate(panel=panel, case=case, execution=execution)
-                if not isinstance(result, CaseEvaluationResult):
-                    raise TypeError("evaluator must return CaseEvaluationResult")  # noqa: TRY301 -- enforce case status contract
-                if result.panel != panel.identity:
-                    result = replace(
-                        result,
-                        panel=panel.identity,
-                        provenance={
-                            **dict(result.provenance),
-                            "panel_provenance_refs": panel.provenance_refs,
-                        },
-                    )
-                results.append(result)
-            except Exception as error:  # adapter failures are reportable case failures  # noqa: BLE001 -- record case failure in result
-                results.append(_failed_result(definition, panel, case, str(error)))
-
-    report = build_benchmark_report(definition, results, expected_cases=expected_cases)
-    return BenchmarkRun(definition, tuple(results), report)
+        expected_cases.extend(case.case_id for case in cases)
+        results.extend(
+            _run_panel(
+                definition,
+                panel,
+                cases,
+                executor=executors.get(panel.identity) or executors.get(panel.name),
+                evaluator=evaluators.get(panel.identity) or evaluators.get(panel.name),
+                candidate=candidate,
+                runtime=runtime,
+            ),
+        )
+    return BenchmarkRun(
+        definition=definition,
+        results=tuple(results),
+        report=build_benchmark_report(
+            definition,
+            results,
+            expected_cases=expected_cases,
+        ),
+    )
 
 
-def _normalize_result(
+def _run_panel(
+    definition: BenchmarkDefinition,
+    panel: PanelDefinition,
+    cases: tuple[BenchmarkCase, ...],
+    *,
+    executor: PanelExecutor | None,
+    evaluator: PanelEvaluator | None,
+    candidate: Mapping[str, object],
+    runtime: Mapping[str, object],
+) -> list[CaseEvaluationResult]:
+    """Run one panel's cases through its adapters, one at a time or as a batch."""
+    if isinstance(executor, BenchmarkBatchExecutor) or isinstance(
+        evaluator,
+        BenchmarkBatchEvaluator,
+    ):
+        if not (
+            isinstance(executor, BenchmarkBatchExecutor)
+            and isinstance(evaluator, BenchmarkBatchEvaluator)
+        ):
+            reason = "panel batch adapters must provide both execute_panel and evaluate_panel"
+            return [_failed_result(definition, panel, case, reason) for case in cases]
+        try:
+            execution = executor.execute_panel(
+                panel=panel,
+                cases=cases,
+                candidate=candidate,
+                runtime=runtime,
+            )
+            _require(execution, BenchmarkExecutionResult, "panel batch executor")
+            by_case = _by_case(
+                evaluator.evaluate_panel(panel=panel, cases=cases, execution=execution),
+            )
+        except Exception as error:  # noqa: BLE001 -- An adapter failure fails its cases.
+            return [
+                _failed_result(definition, panel, case, str(error)) for case in cases
+            ]
+        return [
+            _with_panel_identity(by_case[case.case_id], panel)
+            if case.case_id in by_case
+            else _failed_result(
+                definition,
+                panel,
+                case,
+                "panel batch evaluator omitted the declared case",
+            )
+            for case in cases
+        ]
+    if executor is None or evaluator is None:
+        reason = "panel executor and evaluator must both be registered"
+        return [_failed_result(definition, panel, case, reason) for case in cases]
+    results: list[CaseEvaluationResult] = []
+    for case in cases:
+        try:
+            execution = executor.execute(
+                panel=panel,
+                case=case,
+                candidate=candidate,
+                runtime=runtime,
+            )
+            _require(execution, BenchmarkExecutionResult, "executor")
+            result = evaluator.evaluate(panel=panel, case=case, execution=execution)
+            _require(result, CaseEvaluationResult, "evaluator")
+            results.append(_with_panel_identity(result, panel))
+        except Exception as error:  # noqa: BLE001 -- An adapter failure fails its case.
+            results.append(_failed_result(definition, panel, case, str(error)))
+    return results
+
+
+def _by_case(scored: Iterable[CaseEvaluationResult]) -> dict[str, CaseEvaluationResult]:
+    """Index a batch evaluator's results by case id, refusing duplicates."""
+    results = tuple(scored)
+    by_case = {result.case_id: result for result in results}
+    if len(by_case) != len(results):
+        raise ValueError("panel batch evaluator returned duplicate case ids")
+    return by_case
+
+
+def _require(value: object, kind: type, adapter: str) -> None:
+    """Reject an adapter's return value of the wrong type."""
+    if not isinstance(value, kind):
+        raise TypeError(f"{adapter} must return {kind.__name__}")
+
+
+def _with_panel_identity(
     result: CaseEvaluationResult,
     panel: PanelDefinition,
 ) -> CaseEvaluationResult:
     """Apply the qualified panel identity and provenance to adapter output."""
-    if result.panel != panel.identity:
-        return replace(
-            result,
-            panel=panel.identity,
-            provenance={
-                **dict(result.provenance),
-                "panel_provenance_refs": panel.provenance_refs,
-            },
-        )
-    return result
+    if result.panel == panel.identity:
+        return result
+    return replace(
+        result,
+        panel=panel.identity,
+        provenance={
+            **result.provenance,
+            "panel_provenance_refs": panel.provenance_refs,
+        },
+    )
 
 
 def _failed_result(
@@ -192,6 +217,7 @@ def _failed_result(
     case: BenchmarkCase,
     reason: str,
 ) -> CaseEvaluationResult:
+    """Return an invalid result for a case its adapters could not score."""
     return CaseEvaluationResult(
         benchmark=definition.name,
         panel=panel.identity,

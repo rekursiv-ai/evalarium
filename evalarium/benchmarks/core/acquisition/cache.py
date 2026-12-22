@@ -9,33 +9,56 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 import hashlib
 import os
+
+from evalarium.lib.userdirs import cache_dir
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
 
+type CacheStatus = Literal["available", "missing", "mismatch"]
+
+
 def resolve_data_root(*parts: str) -> Path:
-    """Return the operator-local cache directory under ``REKURSIV_DATA_DIR``."""
+    """Return an operator-local benchmark cache directory.
+
+    Manifests name cached assets as ``${REKURSIV_DATA_DIR}/...``, so that
+    variable, when set, is the root; otherwise the per-user cache is.
+
+    Args:
+      *parts: Path segments under the root.
+
+    Returns:
+      path: The resolved directory.
+
+    """
     base = os.environ.get("REKURSIV_DATA_DIR")
-    root = Path(base).expanduser() if base else Path.home() / ".cache" / "rekursiv"
+    root = (
+        Path(base).expanduser() if base else cache_dir() / "rekursiv-ai" / "evalarium"
+    )
     return root.joinpath(*parts).resolve()
 
 
 def sha256(path: Path) -> str:
-    """Sha256."""
-    digest = hashlib.sha256()
+    """Return the SHA-256 hex digest of one file.
+
+    Args:
+      path: The file to hash.
+
+    Returns:
+      digest: Its lowercase hex digest.
+
+    """
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AcquisitionSource:
     """Stable identity for material a benchmark expects to acquire."""
 
@@ -57,7 +80,7 @@ class AcquisitionSource:
             raise ValueError("acquisition source revision must not be empty")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CacheAsset:
     """One operator-local asset expected by a benchmark suite."""
 
@@ -76,66 +99,91 @@ class CacheAsset:
             raise ValueError("cache asset expected_bytes must not be negative")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CacheVerification:
     """Observable cache state; missing optional assets are not failures."""
 
     name: str
-    status: Literal["available", "missing", "mismatch"]
+    status: CacheStatus
     path: Path
     observed_digest: str | None = None
     observed_bytes: int | None = None
     reason: str | None = None
 
 
+class AssetSummary(TypedDict):
+    """One verified asset, as ``summarize_verifications`` reports it."""
+
+    name: str
+    status: CacheStatus
+    path: str
+    observed_digest: str | None
+    observed_bytes: int | None
+    reason: str | None
+
+
+class CacheSummary(TypedDict):
+    """Every verified asset and the count in each status."""
+
+    assets: list[AssetSummary]
+    available: int
+    missing: int
+    mismatch: int
+    complete: bool
+
+
 def verify_cache_asset(asset: CacheAsset) -> CacheVerification:
-    """Verify cache asset."""
+    """Check that a cached asset exists with its declared size and digest.
+
+    Args:
+      asset: The asset to check.
+
+    Returns:
+      verification: Its status, and what was observed of a present file.
+
+    """
     path = asset.path.expanduser().resolve()
     if not path.exists():
         return CacheVerification(
-            asset.name,
-            "missing",
-            path,
+            name=asset.name,
+            status="missing",
+            path=path,
             reason="asset does not exist",
         )
     if not path.is_file():
         return CacheVerification(
-            asset.name,
-            "mismatch",
-            path,
+            name=asset.name,
+            status="mismatch",
+            path=path,
             reason="asset is not a file",
         )
     observed_bytes = path.stat().st_size
     observed_digest = sha256(path)
+    reason = None
     if asset.expected_bytes is not None and observed_bytes != asset.expected_bytes:
-        return CacheVerification(
-            asset.name,
-            "mismatch",
-            path,
-            observed_digest,
-            observed_bytes,
-            f"byte count {observed_bytes} != expected {asset.expected_bytes}",
-        )
-    if asset.digest is not None and observed_digest.lower() != asset.digest.lower():
-        return CacheVerification(
-            asset.name,
-            "mismatch",
-            path,
-            observed_digest,
-            observed_bytes,
-            "SHA-256 digest does not match the declared identity",
-        )
+        reason = f"byte count {observed_bytes} != expected {asset.expected_bytes}"
+    elif asset.digest is not None and observed_digest != asset.digest.lower():
+        reason = "SHA-256 digest does not match the declared identity"
     return CacheVerification(
-        asset.name,
-        "available",
-        path,
-        observed_digest,
-        observed_bytes,
+        name=asset.name,
+        status="available" if reason is None else "mismatch",
+        path=path,
+        observed_digest=observed_digest,
+        observed_bytes=observed_bytes,
+        reason=reason,
     )
 
 
-def summarize_verifications(results: Iterable[CacheVerification]) -> dict[str, Any]:
-    """Summarize observable cache asset verifications without losing failures."""
+def summarize_verifications(results: Iterable[CacheVerification]) -> CacheSummary:
+    """Summarize cache asset verifications without losing failures.
+
+    Args:
+      results: The verifications to summarize.
+
+    Returns:
+      summary: Each asset, the count per status, and whether all are available.
+
+    """
     items = tuple(results)
     return {
         "assets": [
@@ -158,7 +206,10 @@ def summarize_verifications(results: Iterable[CacheVerification]) -> dict[str, A
 
 __all__ = [
     "AcquisitionSource",
+    "AssetSummary",
     "CacheAsset",
+    "CacheStatus",
+    "CacheSummary",
     "CacheVerification",
     "resolve_data_root",
     "sha256",
