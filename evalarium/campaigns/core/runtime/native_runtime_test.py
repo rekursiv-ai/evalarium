@@ -48,9 +48,29 @@ def _target(checkout: Path, **fields: object) -> NativeRuntimeTarget:
     return config.make()
 
 
-def test_a_clean_pinned_checkout_passes(checkout: Path) -> None:
+def test_a_clean_pinned_checkout_passes(
+    checkout: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (checkout / "pkg" / "__pycache__").mkdir()
+    (checkout / "pkg" / "__pycache__" / "ignored.pyc").write_bytes(b"")
+    for folder, module, body in (
+        ("source", "declared", ""),
+        ("inherited", "inherited", ""),
+        ("caller", "pkg", "raise ImportError('shadowed')"),
+    ):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / f"{module}.py").write_text(body)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "inherited"))
+    monkeypatch.chdir(tmp_path / "caller")
+
     validate_native_runtime(
-        _target(checkout, imports=("pkg", "json"), source_paths=(checkout,)),
+        _target(
+            checkout,
+            imports=("pkg", "declared", "inherited"),
+            source_paths=(tmp_path / "source",),
+        ),
     )
     validate_native_runtimes(
         {"priml": _target(checkout, executable=Path(sys.executable))},
@@ -93,12 +113,18 @@ def test_untracked_files_need_an_allowed_prefix(checkout: Path) -> None:
         validate_native_runtime(
             _target(checkout, allowed_untracked_prefixes=("outputs/",)),
         )
+    (checkout / "cacheX").write_text("c")
     validate_native_runtime(
-        _target(checkout, allowed_untracked_prefixes=("outputs/", "stray")),
+        _target(checkout, allowed_untracked_prefixes=("outputs/", "stray", "cacheX/")),
     )
 
 
 def test_tracked_changes_need_an_approved_patch(checkout: Path) -> None:
+    (checkout / "blob").write_bytes(b"\0a")
+    _git(checkout, "add", "blob")
+    _git(checkout, "commit", "-q", "-m", "blob")
+    (checkout / "blob").write_bytes(b"\0b")
+    _git(checkout, "add", "blob")
     (checkout / "pkg" / "__init__.py").write_text("x = 1\n")
     patch = git_output(checkout, "diff", "--binary", "HEAD")
     digest = hashlib.sha256(patch).hexdigest()
@@ -134,12 +160,13 @@ def test_imports_need_a_python(checkout: Path) -> None:
         validate_native_runtime(target)
 
 
-def test_a_failing_import_is_reported(checkout: Path) -> None:
-    with pytest.raises(
-        RuntimeError,
-        match=r"(?s)capability check failed: .*absent_mod",
-    ):
+def test_a_failing_import_reports_the_interpreter_error(checkout: Path) -> None:
+    with pytest.raises(RuntimeError, match="capability check failed") as raised:
         validate_native_runtime(_target(checkout, imports=("absent_mod",)))
+
+    assert str(raised.value).endswith(
+        "ModuleNotFoundError: No module named 'absent_mod'",
+    )
 
 
 def test_an_unrunnable_python_is_reported(checkout: Path) -> None:

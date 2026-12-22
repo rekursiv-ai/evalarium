@@ -34,10 +34,15 @@ def test_the_data_root_variable_wins(
     assert resolve_data_root("a", "b") == (tmp_path / "a" / "b").resolve()
 
 
+@pytest.mark.parametrize("value", ["", None])
 def test_the_data_root_defaults_to_the_user_cache(
     monkeypatch: pytest.MonkeyPatch,
+    value: str | None,
 ) -> None:
-    monkeypatch.setenv("REKURSIV_DATA_DIR", "")
+    if value is None:
+        monkeypatch.delenv("REKURSIV_DATA_DIR", raising=False)
+    else:
+        monkeypatch.setenv("REKURSIV_DATA_DIR", value)
 
     assert (
         resolve_data_root("a")
@@ -108,6 +113,10 @@ def test_a_cache_asset_rejects_bad_fields(
         )
 
 
+def test_a_cache_asset_may_expect_zero_bytes(tmp_path: Path) -> None:
+    assert CacheAsset(name="a", path=tmp_path, expected_bytes=0).expected_bytes == 0
+
+
 def test_a_missing_asset_is_missing(tmp_path: Path) -> None:
     verification = verify_cache_asset(CacheAsset(name="a", path=tmp_path / "x"))
 
@@ -122,9 +131,11 @@ def test_a_missing_asset_is_missing(tmp_path: Path) -> None:
 def test_a_directory_is_a_mismatch(tmp_path: Path) -> None:
     verification = verify_cache_asset(CacheAsset(name="a", path=tmp_path))
 
-    assert (verification.status, verification.reason) == (
-        "mismatch",
-        "asset is not a file",
+    assert verification == CacheVerification(
+        name="a",
+        status="mismatch",
+        path=tmp_path,
+        reason="asset is not a file",
     )
 
 
@@ -151,7 +162,11 @@ def test_a_file_is_checked_against_its_size_and_digest(
         CacheAsset(name="a", path=path, digest=digest, expected_bytes=expected_bytes),
     )
 
-    assert verification.status == status
+    assert (verification.name, verification.path, verification.status) == (
+        "a",
+        path,
+        status,
+    )
     assert (verification.observed_digest, verification.observed_bytes) == (_HELLO, 5)
     if reason is None:
         assert verification.reason is None
@@ -176,7 +191,7 @@ def test_a_summary_counts_each_status(tmp_path: Path) -> None:
     )
     bad = CacheVerification(name="b", status="mismatch", path=tmp_path)
 
-    summary = summarize_verifications([present, missing, bad, bad])
+    summary = summarize_verifications([present, missing, missing, bad, bad])
 
     assert summary["assets"][:2] == [
         {
@@ -196,7 +211,7 @@ def test_a_summary_counts_each_status(tmp_path: Path) -> None:
             "reason": "gone",
         },
     ]
-    assert (summary["available"], summary["missing"], summary["mismatch"]) == (1, 1, 2)
+    assert (summary["available"], summary["missing"], summary["mismatch"]) == (1, 2, 2)
     assert summary["complete"] is False
 
 

@@ -82,7 +82,7 @@ class LocalTrackinizerDeployment:
         index = args.index("--datadir") + 1 if "--datadir" in args else len(args)
         if index >= len(args):
             raise RuntimeError(
-                "per-run Trackinizer isolation requires --datadir in database_args",
+                "per-run Trackinizer isolation requires --datadir in database_args",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         args[index] = str((evidence_dir / "trackinizer-data").resolve())
         return tuple(args)
@@ -120,7 +120,7 @@ class LocalTrackinizerDeployment:
                 )
             return
         log = evidence_dir / "trackinizer-server.log"
-        with log.open("w", encoding="utf-8") as handle:
+        with log.open("wb") as handle:
             self._server_process = subprocess.Popen(  # noqa: S603 -- The argv is the pinned server CLI's own.
                 [*self.target.command, *database_args, *self._server_flags(url)],
                 stdout=handle,
@@ -153,6 +153,7 @@ class LocalTrackinizerDeployment:
         target = self.target
         if target.auth_mode != "authenticated":
             return
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         if not target.profile or not target.url:
             raise RuntimeError(
                 "authenticated Trackinizer target requires profile and URL",
@@ -161,13 +162,14 @@ class LocalTrackinizerDeployment:
             raise RuntimeError(
                 "authenticated Trackinizer target requires a service key",
             )
+        # pragma: no mutate end
         key_path = target.service_key_dir / target.service_key_name
         if not key_path.is_file():
             raise RuntimeError(f"Trackinizer service key was not created: {key_path}")
         trax = (target.trax_command or target.command)[0]
         for name, value in (
             ("url", target.url),
-            ("token", key_path.read_text(encoding="utf-8").strip()),
+            ("token", key_path.read_bytes().decode().strip()),
         ):
             subprocess.run(  # noqa: S603 -- The argv is the pinned trax CLI's own.
                 [trax, "profile", target.profile, name, "to", value],
@@ -201,6 +203,7 @@ class LocalTrackinizerDeployment:
     def _server_flags(self, url: str) -> list[str]:
         """Return the host, port, and auth flags a started server needs."""
         parsed = urlsplit(url)
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         if parsed.hostname is None or parsed.port is None:
             raise RuntimeError(
                 "started Trackinizer target requires a URL with host and port",
@@ -213,6 +216,7 @@ class LocalTrackinizerDeployment:
                 "authenticated started Trackinizer target requires "
                 "service_key_name and service_key_dir",
             )
+        # pragma: no mutate end
         return [
             "--host",
             parsed.hostname,

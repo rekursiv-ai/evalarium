@@ -55,7 +55,7 @@ class PackageValidation:
     valid: bool
     """Whether it built or loaded cleanly."""
 
-    error: str | None = None
+    error: str = ""
     """Why it did not, if it did not."""
 
 
@@ -76,7 +76,7 @@ def validate_repository(package: str) -> tuple[PackageValidation, ...]:
             if "_archive" in path.parts:
                 continue
             try:
-                facts = json_loads(path.read_text(encoding="utf-8"), _Facts)
+                facts = json_loads(path.read_bytes(), _Facts)
             except (OSError, ValueError):
                 continue
             if "benchmark" in facts:
@@ -134,7 +134,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     """
     parser = argparse.ArgumentParser(
-        description=(__doc__ or "").strip(),
+        description=(
+            __doc__
+            or ""  # pragma: no mutate[diagnostic-text] -- Help text is for people.
+        ).strip(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     _add_arguments(parser)
@@ -194,9 +197,9 @@ class _Facts(TypedDict, total=False):
 def _package_root(package: str) -> Path:
     """Return the directory holding ``package``."""
     spec = util.find_spec(package)
-    if spec is None or not spec.submodule_search_locations:
+    if spec is None or spec.submodule_search_locations is None:
         raise ValueError(f"{package!r} is not an importable package")
-    return Path(next(iter(spec.submodule_search_locations)))
+    return Path(spec.submodule_search_locations[0])
 
 
 def _validate_factory_module(

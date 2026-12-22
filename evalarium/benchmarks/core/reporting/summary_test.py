@@ -8,6 +8,7 @@ from treekle import PlainTree, json_loads
 
 import pytest
 
+from evalarium.benchmarks.core.reporting import summary as summary_module
 from evalarium.benchmarks.core.reporting.summary import (
     BenchmarkSummary,
     PanelSummary,
@@ -46,7 +47,7 @@ def _summary(*sources: SourceSummary) -> BenchmarkSummary:
                 cost_tier="low",
                 independent_unit="task",
                 suite_counts={"smoke": 2},
-                cached_bytes=2048,
+                cached_bytes=1000,
             ),
             PanelSummary(
                 identity="c/q",
@@ -75,9 +76,9 @@ def test_markdown_tables_panels_and_totals() -> None:
         "\n"
         "| Panel | Status | Unit | Cost | smoke | holdout | Cached |\n"
         "| --- | --- | --- | --- | --- | --- | --- |\n"
-        "| `c/p` | `active` | `task` | low | 2 | -- | 2.0 KB |\n"
+        "| `c/p` | `active` | `task` | low | 2 | -- | 1000 B |\n"
         "| `c/q` | `planned` | `--` | -- | 1 | 3 | not cached |\n"
-        "| **Total** |  |  |  | **3** | **3** | **2.0 KB** |\n"
+        "| **Total** |  |  |  | **3** | **3** | **1000 B** |\n"
     )
 
 
@@ -110,6 +111,7 @@ def test_markdown_lists_pinned_sources() -> None:
         (0, "0 B"),
         (1023, "1023 B"),
         (1024, "1.0 KB"),
+        (1024**2, "1.0 MB"),
         (5 * 1024**2, "5.0 MB"),
         (3 * 1024**3, "3.0 GB"),
         (2 * 1024**4, "2.0 TB"),
@@ -148,10 +150,38 @@ def test_a_summary_serializes_with_its_schema() -> None:
         SourceSummary(id="s", kind="dataset", name="n", status="pinned"),
     ).as_dict()
 
-    assert payload["schema"] == "rekursiv.benchmark_summary.v1"
-    assert payload["sources"] == [
-        {"id": "s", "kind": "dataset", "name": "n", "status": "pinned"},
-    ]
+    assert payload == {
+        "schema": "rekursiv.benchmark_summary.v1",
+        "name": "bench",
+        "version": "1",
+        "status": "ready",
+        "objective": " Measure things. ",
+        "cache_root": "/cache",
+        "suites": [{"name": "smoke"}, {"name": "holdout"}],
+        "categories": [{"name": "c", "objective": "co"}],
+        "panels": [
+            {
+                "identity": "c/p",
+                "category": "c",
+                "status": "active",
+                "phase": "1",
+                "cost_tier": "low",
+                "independent_unit": "task",
+                "suite_counts": {"smoke": 2},
+                "cached_bytes": 1000,
+            },
+            {
+                "identity": "c/q",
+                "category": "c",
+                "status": "planned",
+                "phase": "",
+                "cost_tier": "--",
+                "independent_unit": "--",
+                "suite_counts": {"smoke": 1, "holdout": 3},
+            },
+        ],
+        "sources": [{"id": "s", "kind": "dataset", "name": "n", "status": "pinned"}],
+    }
 
 
 def _benchmark(root: Path) -> Path:
@@ -166,7 +196,13 @@ def _benchmark(root: Path) -> Path:
                     "name": "Source",
                     "status": "pinned",
                     "revision": "r1",
-                    "metadata": {"code_license": "MIT", "data_license": 3},
+                    "metadata": {"code_license": "MIT", "data_license": "CC"},
+                },
+                {
+                    "id": "untyped",
+                    "kind": "dataset",
+                    "name": "Untyped",
+                    "metadata": {"code_license": 3},
                 },
                 {"id": "cat", "kind": "category_definition", "name": "C"},
             ],
@@ -194,9 +230,14 @@ def _benchmark(root: Path) -> Path:
             "name": "p",
             "objective": "po",
             "category": "c",
-            "case_manifests": ["cases.json", "absent.json"],
+            "case_manifests": ["absent.json", "cases.json"],
             "selection": {"source_dir": "data/p", "independent_unit": "task"},
-            "metadata": {"status": "ready", "phase": 2, "native_scorer": "s"},
+            "metadata": {
+                "status": "ready",
+                "phase": 2,
+                "cost_tier": "high",
+                "native_scorer": "s",
+            },
         },
     )
     return _write(
@@ -206,8 +247,10 @@ def _benchmark(root: Path) -> Path:
             "name": "bench",
             "objective": "o",
             "version": "1",
+            "status": "ready",
             "provenance_manifest": "provenance.json",
             "suites": [{"name": "smoke", "tier": "smoke"}],
+            "categories": [{"name": "c", "objective": "co"}],
             "panels": [
                 {"manifest": "panels/panel.json"},
                 {"name": "q", "objective": "qo", "metadata": {"native_scorer": 1}},
@@ -223,29 +266,31 @@ def test_a_summary_reads_the_benchmark_and_its_cache(tmp_path: Path) -> None:
 
     summary = summarize_benchmark(path, cache_root=tmp_path / "cache")
 
-    assert (summary.name, summary.version, summary.status) == ("bench", "1", None)
+    assert (summary.name, summary.version, summary.status) == ("bench", "1", "ready")
     assert summary.cache_root == str(tmp_path / "cache")
     assert summary.suites == ({"name": "smoke", "tier": "smoke", "protected": False},)
-    assert summary.categories == ()
+    assert summary.categories == ({"name": "c", "objective": "co"},)
     referenced, inline = summary.panels
     assert referenced == PanelSummary(
         identity="c/p",
         category="c",
         status="ready",
         phase="2",
-        cost_tier="--",
+        cost_tier="high",
         independent_unit="task",
         suite_counts={"smoke": 3, "holdout": 4},
         source_dir="data/p",
         cached_bytes=5,
         native_scorer="s",
     )
-    assert (inline.status, inline.source_dir, inline.cached_bytes) == (
-        "active",
-        None,
-        None,
+    assert inline == PanelSummary(
+        identity="q",
+        category="",
+        status="active",
+        phase="",
+        cost_tier="--",
+        independent_unit="--",
     )
-    assert inline.native_scorer is None
     assert summary.sources == (
         SourceSummary(
             id="src",
@@ -254,7 +299,9 @@ def test_a_summary_reads_the_benchmark_and_its_cache(tmp_path: Path) -> None:
             status="pinned",
             revision="r1",
             code_license="MIT",
+            data_license="CC",
         ),
+        SourceSummary(id="untyped", kind="dataset", name="Untyped", status="declared"),
     )
 
 
@@ -271,6 +318,7 @@ def test_an_uncached_source_dir_has_no_size(tmp_path: Path) -> None:
     ("cache", "parts"),
     [
         ("${REKURSIV_DATA_DIR}/team//bench/", ("team", "bench")),
+        ("${REKURSIV_DATA_DIR}//team/a b", ("team", "a b")),
         ("/elsewhere", ("bench",)),
     ],
 )
@@ -308,13 +356,36 @@ def test_main_prints_markdown_or_json(
 ) -> None:
     path = _benchmark(tmp_path / "bench")
 
-    assert main([str(path)]) == 0
-    markdown = capsys.readouterr().out
-    assert main([str(path), "--json"]) == 0
-    payload = json_loads(capsys.readouterr().out, dict[str, PlainTree])
+    summary = summarize_benchmark(path)
 
-    assert markdown.startswith("## Benchmark Summary: `bench` (v1, `None`)\n")
-    assert payload["name"] == "bench"
+    assert main([str(path)]) == 0
+    assert capsys.readouterr().out == summary.to_markdown()
+    assert main([str(path), "--json"]) == 0
+    text = capsys.readouterr().out
+    assert text.startswith('{\n  "schema": ')
+    assert text.endswith("}\n")
+    assert json_loads(text, dict[str, PlainTree]) == summary.as_dict()
+
+
+@pytest.mark.parametrize("documented", [True, False])
+def test_main_help_describes_the_module(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    documented: bool,
+) -> None:
+    doc = summary_module.__doc__
+    assert doc is not None
+    if not documented:
+        monkeypatch.setattr(summary_module, "__doc__", None)
+
+    with pytest.raises(SystemExit) as raised:
+        main(["--help"])
+
+    assert raised.value.code == 0
+    description = capsys.readouterr().out.split("\n\n")[1]
+    assert " ".join(description.split()).startswith(
+        " ".join(doc.split()) if documented else "positional arguments:",
+    )
 
 
 if __name__ == "__main__":

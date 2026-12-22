@@ -52,33 +52,39 @@ def validate_knowop_topology(
         or local paths its declared scopes do not allow.
 
     """
-    placement = values.get(
-        "knowop_placement",
-        "host" if values.get("knowop_host") else "current",
-    )
+    host = values.get("knowop_host") or ""
+    placement = values.get("knowop_placement", "host" if host else "current")
     if placement not in {"current", "host"}:
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         raise DeploymentPreflightError("KnowOp placement must be 'current' or 'host'")
+        # pragma: no mutate end
     if placement == "current":
         return False
-    if not values.get("knowop_host"):
+    if not host:
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         raise DeploymentPreflightError(
             "KnowOp host placement requires an explicit host name",
         )
-    if not values.get("knowop_remote_cwd"):
+        # pragma: no mutate end
+    if not (values.get("knowop_remote_cwd") or ""):
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         raise DeploymentPreflightError(
             "remote KnowOp execution requires an explicit host-side cwd; "
             "stage the campaign on the host and set knowop_remote_cwd",
         )
+        # pragma: no mutate end
     if (
-        endpoint_url
+        endpoint_url is not None
         and urlsplit(endpoint_url).hostname in {"localhost", "127.0.0.1", "::1"}
         and values.get("knowop_network_scope") != "loopback"
     ):
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         raise DeploymentPreflightError(
             "remote KnowOp execution cannot reach the Trackinizer loopback URL "
             f"{endpoint_url!r}; declare network_scope=loopback for a co-located "
             "target or provide a routable URL",
         )
+        # pragma: no mutate end
     local_roots = ("/home/", "/mnt/", str(Path(tempfile.gettempdir())) + "/")
     local_paths = [
         f"{name}={value}"
@@ -86,12 +92,14 @@ def validate_knowop_topology(
         if value.startswith(local_roots)
     ]
     if local_paths and values.get("knowop_filesystem_scope") != "shared":
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         raise DeploymentPreflightError(
             "remote KnowOp session contains local-only paths: "
             + ", ".join(local_paths)
             + "; declare filesystem_scope=shared only when the selected host "
             "really shares this filesystem",
         )
+        # pragma: no mutate end
     return True
 
 

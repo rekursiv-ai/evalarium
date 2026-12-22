@@ -64,19 +64,40 @@ def test_a_record_round_trips_through_its_dict() -> None:
 
     payload = record.as_dict()
 
-    assert payload["schema"] == "rekursiv.raw_prediction.v1"
-    assert payload["retrieved_ids"] == ["doc"]
+    assert payload == {
+        "schema": "rekursiv.raw_prediction.v1",
+        "panel": "p",
+        "case_id": "c",
+        "cluster_id": "k",
+        "split": "dev",
+        "treatment": "t",
+        "attempt_id": "attempt-c",
+        "output": {"answer": [1, 2]},
+        "retrieved_ids": ["doc"],
+        "recorded_at": "2026-01-01T00:00:00+00:00",
+    }
     assert RawPredictionRecord.from_dict(payload) == record
 
 
 def test_predictions_round_trip_through_a_file(tmp_path: Path) -> None:
-    path = tmp_path / "sub" / "p.jsonl"
+    path = tmp_path / "run" / "sub" / "p.jsonl"
     records = (_record("a"), _record("b"))
 
     assert write_raw_predictions(path, records) == path
     lines = path.read_text().splitlines()
+    assert lines[0].startswith('{"attempt_id":"attempt-a","case_id":"a",')
     assert json_loads(lines[0], dict[str, PlainTree])["case_id"] == "a"
     assert load_raw_predictions(path) == records
+    beside = write_raw_predictions(path.with_name("q.jsonl"), records[:1])
+    assert load_raw_predictions(beside) == records[:1]
+
+
+def test_a_prediction_line_must_be_an_object(tmp_path: Path) -> None:
+    path = tmp_path / "p.jsonl"
+    path.write_text("[1]\n")
+
+    with pytest.raises(TypeError):
+        load_raw_predictions(path)
 
 
 def test_an_empty_prediction_file_is_empty(tmp_path: Path) -> None:

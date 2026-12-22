@@ -30,11 +30,8 @@ from evalarium.campaigns.core.runtime.results import ExecutionResult
 
 
 if TYPE_CHECKING:
-    from evalarium.evals.core.config.evaluation import (
-        EvalComponent,
-        Evaluation,
-        ExecutionPlan,
-    )
+    from evalarium.evals.core.config.evaluation import EvalComponent, Evaluation
+    from evalarium.evals.core.config.plan import ExecutionPlan
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -149,8 +146,10 @@ class BenchmarkRunExecutor:
             return ExecutionResult(
                 status="dry_run",
                 diagnostics={
-                    "note": "benchmark execution disabled; "
-                    "set executor.dry_run=false to execute panels.",
+                    "note": (
+                        "benchmark execution disabled; "  # pragma: no mutate[diagnostic-text] -- Wording is for people.
+                        "set executor.dry_run=false to execute panels."  # pragma: no mutate[diagnostic-text] -- Wording is for people.
+                    ),
                 },
                 run_id=run_id,
             )
@@ -255,7 +254,7 @@ class BenchmarkRunExecutor:
             return (eval_run.benchmark,)
         if not eval_run.benchmarks:
             raise ValueError(
-                "BenchmarkRunExecutor requires an eval benchmark component",
+                "BenchmarkRunExecutor requires an eval benchmark component",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
             )
         return tuple(eval_run.benchmarks.values())
 
@@ -263,7 +262,7 @@ class BenchmarkRunExecutor:
         """Load a component's benchmark, from its factory or manifest."""
         if component.kind != "benchmark":
             raise ValueError(
-                "BenchmarkRunExecutor requires an eval benchmark component",
+                "BenchmarkRunExecutor requires an eval benchmark component",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
             )
         if component.factory is not None:
             # Configgle owns executable composition; the manifest stays the
@@ -276,7 +275,7 @@ class BenchmarkRunExecutor:
         manifest = self.manifest or component.manifest
         if manifest is None:
             raise ValueError(
-                "benchmark component must declare a manifest or a topic factory",
+                "benchmark component must declare a manifest or a topic factory",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
             )
         return _Composed(definition=load_benchmark(manifest))
 
@@ -296,7 +295,9 @@ class BenchmarkRunExecutor:
             selected = _within(selected, suite.panels)
         selected = _within(selected, self.panels)
         if not selected:
-            raise ValueError("benchmark selection contains no panels")
+            raise ValueError(
+                "benchmark selection contains no panels",  # pragma: no mutate[diagnostic-text] -- Wording is for people.
+            )
         return selected
 
 

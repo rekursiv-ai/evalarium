@@ -7,11 +7,11 @@ from evalarium.evals.core.config.evaluation import (
     EvalComponent,
     Evaluation,
     EvaluationProtocolRunner,
-    ExecutionPlan,
     ExecutorProtocol,
     NoOpExecutor,
     PassthroughCollector,
 )
+from evalarium.evals.core.config.plan import ExecutionPlan
 from evalarium.evals.core.config.treatments import (
     IntegrationBinding,
     TreatmentFactor,

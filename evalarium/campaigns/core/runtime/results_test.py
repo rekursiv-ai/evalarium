@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from evalarium.campaigns.core.evidence.receipts import RunReceipt
 from evalarium.campaigns.core.runtime.results import (
     ExecutionResult,
@@ -56,7 +58,8 @@ def test_empty_diagnostics_stay_out_of_provenance() -> None:
 
 
 def test_a_receipt_round_trips_to_its_result() -> None:
-    receipt = _RESULT.to_receipt(
+    result = replace(_RESULT, failure_reason="oom")
+    receipt = result.to_receipt(
         campaign_id="c",
         evaluation_id="e",
         treatment="t",
@@ -65,12 +68,9 @@ def test_a_receipt_round_trips_to_its_result() -> None:
 
     recovered = normalize_execution_result(receipt)
 
-    assert recovered.diagnostics == {"returncode": 0}
-    assert recovered.provenance == {"p": 1, "diagnostics": {"returncode": 0}}
-    assert (recovered.status, recovered.run_id, recovered.metrics) == (
-        "complete",
-        "r",
-        {"m": 1},
+    assert recovered == replace(
+        result,
+        provenance={"p": 1, "diagnostics": {"returncode": 0}},
     )
 
 

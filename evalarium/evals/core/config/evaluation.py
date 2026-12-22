@@ -1,9 +1,9 @@
-"""Executable evaluation orchestration and the ExecutionPlan handoff contract."""
+"""Executable evaluation orchestration."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, Self, override, runtime_checkable
 
@@ -25,40 +25,13 @@ from evalarium.campaigns.core.runtime.capabilities import LIFECYCLE_PHASES
 from evalarium.campaigns.core.runtime.lifecycle import run_target_phases
 from evalarium.campaigns.core.runtime.native_runtime import validate_native_runtimes
 from evalarium.campaigns.core.runtime.results import ExecutionResult
+from evalarium.evals.core.config.plan import ExecutionPlan
 from evalarium.evals.core.config.treatments import TreatmentSpec
 from evalarium.evals.core.evidence import CandidateManifest
 
 
 if TYPE_CHECKING:
     from evalarium.campaigns.core.evidence.receipts import RunReceipt
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ExecutionPlan:
-    """Prepared handoff passed from Evaluation to executors and integrations.
-
-    Built once per run so that rendered prompt bytes, SHA-256 provenance,
-    resolved target, timeout bounds, and environments never diverge between
-    ``Evaluation.run()`` and the executor that invokes the native CLI.
-    """
-
-    eval_run: Evaluation
-    run_id: str
-    output_dir: Path
-    rendered_prompt: str
-    prompt_sources: tuple[str, ...]
-    prompt_sha256: str | None
-    skill_sources: tuple[str, ...]
-    skill_digests: Mapping[str, str]
-    launcher_env: Mapping[str, str]
-    session_env: Mapping[str, str]
-    timeout_seconds: float | None
-    native_revisions: Mapping[str, str]
-    selected_target: TrackinizerTarget | None
-    input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
-    treatment_overrides: tuple[str, ...] = ()
-    base_config_sha256: str | None = None
-    resolved_config_sha256: str | None = None
 
 
 @runtime_checkable
@@ -640,7 +613,7 @@ class Evaluation:
         except ValueError:
             launcher_env = dict(self.runtime.config.launcher_environment)
         plan = ExecutionPlan(
-            eval_run=self,
+            campaign=self.campaign,
             run_id=run_id,
             output_dir=(self.output_dir or Path(".runs"))
             / self.name
@@ -733,14 +706,16 @@ class Evaluation:
             "primary_metric": self.primary_metric,
             "higher_is_better": self.higher_is_better,
         }
-        optional: dict[str, PlainTree] = {
-            "prompt_sources": list(plan.prompt_sources),
-            "prompt_sha256": plan.prompt_sha256,
-            "skill_sources": list(plan.skill_sources),
-            "skill_digests": dict(plan.skill_digests),
-            "lifecycle": dict(lifecycle),
-        }
-        provenance.update({key: value for key, value in optional.items() if value})
+        if plan.prompt_sources:
+            provenance["prompt_sources"] = list(plan.prompt_sources)
+        if plan.prompt_sha256 is not None:
+            provenance["prompt_sha256"] = plan.prompt_sha256
+        if plan.skill_sources:
+            provenance["skill_sources"] = list(plan.skill_sources)
+        if plan.skill_digests:
+            provenance["skill_digests"] = dict(plan.skill_digests)
+        if lifecycle:
+            provenance["lifecycle"] = dict(lifecycle)
         if self.sagent.model_provider and self.sagent.model:
             provenance["sagent_model"] = (
                 f"{self.sagent.model_provider}/{self.sagent.model}"
@@ -920,19 +895,21 @@ class EvaluationProtocolRunner:
 def _plain_paths(value: PlainTree, prefix: str = "") -> dict[str, PlainTree]:
     """Flatten a plain tree into its leaves, by dotted path."""
     if isinstance(value, Mapping):
-        items: Sequence[tuple[str, PlainTree]] = [
-            (f"{prefix}.{key}" if prefix else key, child)
+        return {
+            path: leaf
             for key, child in value.items()
-        ]
-    elif isinstance(value, Sequence) and not isinstance(value, str):
-        items = [(f"{prefix}.{index}", child) for index, child in enumerate(value)]
-    else:
-        return {prefix: value}
-    return {
-        path: leaf
-        for child_path, child in items
-        for path, leaf in _plain_paths(child, child_path).items()
-    }
+            for path, leaf in _plain_paths(
+                child,
+                f"{prefix}.{key}" if prefix else key,
+            ).items()
+        }
+    if isinstance(value, Sequence) and not isinstance(value, str):
+        return {
+            path: leaf
+            for index, child in enumerate(value)
+            for path, leaf in _plain_paths(child, f"{prefix}.{index}").items()
+        }
+    return {prefix: value}
 
 
 def _allowed_difference(path: str, override_paths: tuple[str, ...]) -> bool:
@@ -965,7 +942,6 @@ __all__ = [
     "EvalComponent",
     "Evaluation",
     "EvaluationProtocolRunner",
-    "ExecutionPlan",
     "ExecutorProtocol",
     "NoOpExecutor",
     "PassthroughCollector",

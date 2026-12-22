@@ -48,7 +48,9 @@ def run_target_phases(
     if not phases:
         return {}
     if target is None:
-        raise ValueError("target lifecycle phases require a runtime target")
+        raise ValueError(
+            "target lifecycle phases require a runtime target",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     if evidence_dir is not None:
         evidence_dir.mkdir(parents=True, exist_ok=True)
     evidence: dict[str, Record] = {}

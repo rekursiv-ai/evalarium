@@ -37,7 +37,7 @@ def resolve_data_root(*parts: str) -> Path:
       path: The resolved directory.
 
     """
-    base = os.environ.get("REKURSIV_DATA_DIR")
+    base = os.environ.get("REKURSIV_DATA_DIR", "")
     root = (
         Path(base).expanduser() if base else cache_dir() / "rekursiv-ai" / "evalarium"
     )
@@ -55,7 +55,10 @@ def sha256(path: Path) -> str:
 
     """
     with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
+        return hashlib.file_digest(
+            handle,
+            "sha256",  # pragma: no mutate[case-insensitive] -- Names ignore case.
+        ).hexdigest()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -70,6 +73,7 @@ class AcquisitionSource:
     kind: str = "dataset"
 
     def __post_init__(self) -> None:
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         if not self.owner.strip() or not self.name.strip() or not self.uri.strip():
             raise ValueError(
                 "acquisition source owner, name, and uri must not be empty",
@@ -78,6 +82,7 @@ class AcquisitionSource:
             raise ValueError("acquisition source digest must be a SHA-256 hex digest")
         if self.revision is not None and not self.revision.strip():
             raise ValueError("acquisition source revision must not be empty")
+        # pragma: no mutate end
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -91,12 +96,14 @@ class CacheAsset:
     required: bool = True
 
     def __post_init__(self) -> None:
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         if not self.name.strip():
             raise ValueError("cache asset name must not be empty")
         if self.digest is not None and len(self.digest) != 64:
             raise ValueError("cache asset digest must be a SHA-256 hex digest")
         if self.expected_bytes is not None and self.expected_bytes < 0:
             raise ValueError("cache asset expected_bytes must not be negative")
+        # pragma: no mutate end
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

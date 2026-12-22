@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, MutableMapping
 from dataclasses import field
 from pathlib import Path
-from typing import Self, TypedDict, override
+from typing import Self, TypedDict, cast, override
 
 import os
 import re
@@ -41,7 +41,10 @@ def normalize_duration(value: float | str | None, name: str) -> float | None:
         parts = [float(part) for part in value.split(":")]
         if len(parts) not in {2, 3}:
             raise ValueError(f"{name} must be seconds, H:M:S, or a unit duration")
-        result = sum(part * 60**power for power, part in enumerate(reversed(parts)))
+        result = cast(
+            float,
+            sum(part * 60**power for power, part in enumerate(reversed(parts))),
+        )
     elif isinstance(value, str) and (
         match := re.fullmatch(
             r"(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>[smh])",
@@ -84,7 +87,9 @@ class ExecutionBudget:
 
     def __init__(self, config: Config) -> None:
         if config.max_cost_usd is not None and config.max_cost_usd < 0:
-            raise ValueError("max_cost_usd must not be negative")
+            raise ValueError(
+                "max_cost_usd must not be negative",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.max_duration_seconds = normalize_duration(
             config.max_duration_seconds,
             "max_duration_seconds",
@@ -119,7 +124,9 @@ class ExecutionBudget:
         cost = raw.get("max_cost_usd")
         if budget_usd is not None:
             if budget_usd < 0:
-                raise ValueError("eval budget_usd must not be negative")
+                raise ValueError(
+                    "eval budget_usd must not be negative",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+                )
             cost = budget_usd if cost is None else min(cost, budget_usd)
         config = cls.Config()
         config.max_duration_seconds = normalize_duration(
@@ -148,7 +155,7 @@ class ExecutionBudget:
             return self.max_duration_seconds
         if self.max_duration_seconds is not None and value > self.max_duration_seconds:
             raise ValueError(
-                "requested execution time exceeds eval max_duration_seconds: "
+                "requested execution time exceeds eval max_duration_seconds: "  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
                 f"{value} > {self.max_duration_seconds}",
             )
         return value
@@ -158,23 +165,27 @@ class SagentSettings:
     """Sagent model configuration for campaign runs."""
 
     class Config(Fig["SagentSettings"]):
-        model_provider: str | None = None
-        """Model provider identifier used by Sagent (None = use Sagent default)."""
+        model_provider: str = ""
+        """Model provider identifier used by Sagent (empty = use Sagent default)."""
 
-        model: str | None = None
-        """Model name used by Sagent (None = use Sagent default)."""
+        model: str = ""
+        """Model name used by Sagent (empty = use Sagent default)."""
 
-        effort: str | None = None
-        """Reasoning effort level passed to Sagent (None = use Sagent default)."""
+        effort: str = ""
+        """Reasoning effort level passed to Sagent (empty = use Sagent default)."""
 
         extra_args: tuple[str, ...] = ()
         """Additional opaque CLI arguments forwarded to Sagent via KnowOp."""
 
     def __init__(self, config: Config) -> None:
-        if config.model_provider is not None and not config.model_provider.strip():
-            raise ValueError("Sagent model_provider must not be empty when set")
-        if config.model is not None and not config.model.strip():
-            raise ValueError("Sagent model must not be empty when set")
+        if config.model_provider and not config.model_provider.strip():
+            raise ValueError(
+                "Sagent model_provider must not be empty when set",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
+        if config.model and not config.model.strip():
+            raise ValueError(
+                "Sagent model must not be empty when set",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.model_provider = config.model_provider
         self.model = config.model
         self.effort = config.effort
@@ -233,7 +244,7 @@ class NativeRuntimeTarget:
         allow_dirty: bool = False
         """Whether uncommitted tracked changes are allowed."""
 
-        approved_dirty_patch_sha256: str | None = None
+        approved_dirty_patch_sha256: str = ""
         """Optional SHA-256 digest of an approved dirty patch."""
 
         allowed_untracked_prefixes: tuple[str, ...] = ()
@@ -241,20 +252,26 @@ class NativeRuntimeTarget:
 
     def __init__(self, config: Config) -> None:
         if not config.owner.strip() or not config.revision.strip():
-            raise ValueError("native runtime owner and revision must not be empty")
+            raise ValueError(
+                "native runtime owner and revision must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         repository = config.repository
         if repository is None or not repository.is_absolute():
-            raise ValueError("native runtime repository must be an absolute path")
+            raise ValueError(
+                "native runtime repository must be an absolute path",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if config.python is None and config.executable is None:
-            raise ValueError("native runtime needs a python or executable entrypoint")
-        if config.approved_dirty_patch_sha256 is not None:
+            raise ValueError(
+                "native runtime needs a python or executable entrypoint",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
+        if config.approved_dirty_patch_sha256:
             if not re.fullmatch(r"[0-9a-fA-F]{64}", config.approved_dirty_patch_sha256):
                 raise ValueError(
-                    "approved_dirty_patch_sha256 must be a SHA-256 hex digest",
+                    "approved_dirty_patch_sha256 must be a SHA-256 hex digest",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
                 )
             if not config.allow_dirty:
                 raise ValueError(
-                    "approved_dirty_patch_sha256 requires allow_dirty=True",
+                    "approved_dirty_patch_sha256 requires allow_dirty=True",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
                 )
         self.config = config
         self.owner = config.owner
@@ -290,17 +307,17 @@ class TrackinizerTarget:
         database_args: tuple[str, ...] = ()
         """Extra database flags passed to Trackinizer (e.g. pglite datadir)."""
 
-        profile: str | None = None
+        profile: str = ""
         """Named trax profile selected for authenticated calls."""
 
-        url: str | None = None
+        url: str = ""
         """HTTP endpoint URL for the Trackinizer server."""
 
-        graph: str | None = None
+        graph: str = ""
         """Durable graph identifier isolating runs across treatments."""
 
-        auth_mode: str | None = None
-        """Authentication mode expected by the target server."""
+        auth_mode: str = ""
+        """Authentication mode expected by the target server ('' = unset)."""
 
         repository: Path | None = None
         """Path to the Trackinizer repository checkout."""
@@ -317,7 +334,7 @@ class TrackinizerTarget:
         home: Path | None = None
         """Folder whose config directory holds this target's isolated trax profiles."""
 
-        service_key_name: str | None = None
+        service_key_name: str = ""
         """Optional service key name for authenticated targets."""
 
         service_key_dir: Path | None = None
@@ -332,7 +349,7 @@ class TrackinizerTarget:
         isolate_datadir_per_run: bool = False
         """Whether each run receives a dedicated database directory."""
 
-        readiness_kind: str | None = None
+        readiness_kind: str = ""
         """Optional entity kind checked by the readiness gate."""
 
         readiness_min_rows: int = 0
@@ -346,9 +363,13 @@ class TrackinizerTarget:
 
     def __init__(self, config: Config) -> None:
         if not config.name.strip():
-            raise ValueError("Trackinizer target name must not be empty")
+            raise ValueError(
+                "Trackinizer target name must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if config.readiness_min_rows < 0:
-            raise ValueError("readiness_min_rows must not be negative")
+            raise ValueError(
+                "readiness_min_rows must not be negative",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         for field_name, path in (
             ("repository", config.repository),
             ("home", config.home),
@@ -357,21 +378,25 @@ class TrackinizerTarget:
             if path is not None and not path.is_absolute():
                 raise ValueError(f"Trackinizer {field_name} path must be absolute")
         if config.revision is not None and not config.revision.strip():
-            raise ValueError("Trackinizer revision must not be empty")
-        if config.auth_mode not in {None, "authenticated", "no-auth"}:
             raise ValueError(
-                "Trackinizer auth_mode must be 'authenticated' or 'no-auth'",
+                "Trackinizer revision must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
+        if config.auth_mode not in {"", "authenticated", "no-auth"}:
+            raise ValueError(
+                "Trackinizer auth_mode must be 'authenticated' or 'no-auth'",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         if any(not item for item in config.trax_command):
             raise ValueError(
-                "Trackinizer trax command must not contain empty arguments",
+                "Trackinizer trax command must not contain empty arguments",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         if any(not item or "=" in item for item in config.trax_environment_unset):
             raise ValueError(
-                "Trackinizer trax environment names must be non-empty names",
+                "Trackinizer trax environment names must be non-empty names",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
-        if config.readiness_kind is not None and not config.readiness_kind.strip():
-            raise ValueError("Trackinizer readiness_kind must not be empty")
+        if config.readiness_kind and not config.readiness_kind.strip():
+            raise ValueError(
+                "Trackinizer readiness_kind must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.config = config
         self.name = config.name
         self.command = config.command
@@ -421,11 +446,11 @@ class TrackinizerTarget:
         """
         return (self.database_args, self.profile, self.url, self.graph, self.auth_mode)
 
-    def endpoint_url(self) -> str | None:
+    def endpoint_url(self) -> str:
         """Expose the target endpoint URL.
 
         Returns:
-          url: The server's URL, if set.
+          url: The server's URL; empty when unset.
 
         """
         return self.url
@@ -496,7 +521,7 @@ class TrackinizerTarget:
         path = self.service_key_dir / self.service_key_name
         if not path.is_file():
             raise RuntimeError(f"Trackinizer service key was not created: {path}")
-        token = path.read_text(encoding="utf-8").strip()
+        token = path.read_bytes().decode().strip()
         if not token:
             raise RuntimeError(f"Trackinizer service key is empty: {path}")
         return {"TRACKINIZER_TOKEN": token}
@@ -506,19 +531,19 @@ class KnowOpRuntime:
     """KnowOp session placement and lifecycle policy."""
 
     class Config(Fig["KnowOpRuntime"]):
-        profile: str | None = None
+        profile: str = ""
         """KnowOp profile name (e.g. 'alpha.knowop.ai')."""
 
-        host: str | None = None
+        host: str = ""
         """Target KnowOp host identifier."""
 
-        remote_cwd: str | None = None
+        remote_cwd: str = ""
         """Remote working directory for submitted sessions."""
 
-        filesystem_scope: str | None = None
+        filesystem_scope: str = ""
         """Filesystem isolation scope declared for the session."""
 
-        network_scope: str | None = None
+        network_scope: str = ""
         """Network isolation scope declared for the session."""
 
         session_environment_mode: str = "prompt"
@@ -541,10 +566,12 @@ class KnowOpRuntime:
     def __init__(self, config: Config) -> None:
         if config.session_environment_mode not in {"prompt", "native"}:
             raise ValueError(
-                "KnowOp session_environment_mode must be 'prompt' or 'native'",
+                "KnowOp session_environment_mode must be 'prompt' or 'native'",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         if config.shutdown_grace_seconds < 0:
-            raise ValueError("shutdown_grace_seconds must not be negative")
+            raise ValueError(
+                "shutdown_grace_seconds must not be negative",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.config = config
         self.profile = config.profile
         self.host = config.host
@@ -624,7 +651,7 @@ class RuntimeBinding:
         missing = [
             name
             for name in self.config.launcher_environment_required
-            if not env.get(name)
+            if name not in env or not env[name]
         ]
         if missing:
             raise ValueError(

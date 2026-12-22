@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING
 
 import json
 
+from treekle import ReadError
+
 import pytest
 
 from evalarium.benchmarks.core.config.configs import (
@@ -61,9 +63,9 @@ def _panel(name: str = "p") -> dict[str, PlainTree]:
 
 
 def test_read_manifest_reads_a_json_file(tmp_path: Path) -> None:
-    path = _write(tmp_path / "m.json", {"a": 1})
+    path = _write(tmp_path / "m.json", {"benchmark": {"a": 1}})
 
-    assert read_manifest(tmp_path / "." / "m.json") == (path, {"a": 1})
+    assert read_manifest(tmp_path / "." / "m.json") == (path, {"benchmark": {"a": 1}})
     assert manifest_exists(path)
 
 
@@ -98,8 +100,16 @@ def test_a_missing_manifest_is_not_found(tmp_path: Path) -> None:
     path = tmp_path / "absent" / "m.yaml"
 
     assert not manifest_exists(path)
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError) as raised:
         read_manifest(path)
+    assert raised.value.args == (path.resolve(),)
+
+
+def test_a_facts_file_must_be_a_mapping(tmp_path: Path) -> None:
+    _write(tmp_path / "facts.json", [1])
+
+    with pytest.raises(ReadError):
+        manifest_exists(tmp_path / "m.yaml")
 
 
 @pytest.mark.parametrize(
@@ -110,6 +120,9 @@ def test_a_missing_manifest_is_not_found(tmp_path: Path) -> None:
         ("provenance.yaml", {"schema": "root"}),
         ("c/category.yaml", {"name": "by-parent"}),
         ("c/p/panel.yaml", {"name": "by-path"}),
+        ("x/panel.yaml", {"name": "panel-by-parent"}),
+        ("a/acquisition.yaml", {"name": "acquisition-by-parent"}),
+        ("v/provenance.yaml", {"name": "provenance-by-parent"}),
         ("extra.yaml", {"name": "file"}),
     ],
 )
@@ -122,10 +135,20 @@ def test_virtual_manifests_read_from_the_nearest_facts(
         tmp_path / "facts.json",
         {
             "benchmark": {"name": "bench"},
-            "acquisitions": {"_root": {"cache": "root"}},
-            "provenance": {"_root": {"schema": "root"}},
+            "acquisitions": {
+                "_root": {"cache": "root"},
+                "a": {"name": "acquisition-by-parent"},
+            },
+            "provenance": {
+                "_root": {"schema": "root"},
+                "v": {"name": "provenance-by-parent"},
+            },
             "categories": {"c": {"name": "by-parent"}},
-            "panels": {"c/p/panel.yaml": {"name": "by-path"}, "bad.yaml": "text"},
+            "panels": {
+                "c/p/panel.yaml": {"name": "by-path"},
+                "x": {"name": "panel-by-parent"},
+                "bad.yaml": "text",
+            },
             "files": {"extra.yaml": {"name": "file"}},
             "other": {"other.yaml": {"name": "ignored"}},
         },
@@ -142,7 +165,7 @@ def test_unlisted_virtual_manifests_are_missing(tmp_path: Path, relative: str) -
         {
             "panels": {"bad.yaml": "text"},
             "other": {"other.yaml": {"name": "ignored"}},
-            "notes": "text",
+            "files": "text",
         },
     )
 
@@ -239,7 +262,9 @@ def test_load_benchmark_reads_every_declared_field(tmp_path: Path) -> None:
             "provenance_manifest": "prov.json",
             "generated_output": "out",
             "smoke": {"n": 1},
-            "suites": [{"name": "s", "tier": "smoke", "protected": True}],
+            "suites": [
+                {"name": "s", "tier": "smoke", "panels": ["p"], "protected": True},
+            ],
             "panels": [
                 {"manifest": "ref/panel.json"},
                 {
@@ -250,9 +275,19 @@ def test_load_benchmark_reads_every_declared_field(tmp_path: Path) -> None:
                     "cases": [
                         "plain",
                         {"id": "by-id", "input": "in", "provenance_refs": ["src"]},
-                        {"case_id": "full", "input_ref": "ref", "split": "holdout"},
+                        {
+                            "case_id": "full",
+                            "input_ref": "ref",
+                            "split": "holdout",
+                            "metadata": {"m": 1},
+                            "substrate_refs": ["src"],
+                        },
                     ],
                     "case_manifests": ["cases.json"],
+                    "executor": "exe",
+                    "evaluator": "eva",
+                    "acquisition": "pacq",
+                    "provenance_refs": ["src"],
                     "metrics": ["m", {"name": "n", "direction": "lower_is_better"}],
                     "suites": {"fast": ["plain"], "hold": {"tier": "holdout"}},
                     "recipe": "recipe.json",
@@ -284,7 +319,7 @@ def test_load_benchmark_reads_every_declared_field(tmp_path: Path) -> None:
         "smoke": {"n": 1},
     }
     assert benchmark.suites == (
-        SuiteDefinition(name="s", tier="smoke", protected=True),
+        SuiteDefinition(name="s", tier="smoke", panels=("p",), protected=True),
     )
     assert benchmark.provenance == (ProvenanceEntry(id="src", kind="k", name="n"),)
     referenced, inline = benchmark.panels
@@ -302,9 +337,22 @@ def test_load_benchmark_reads_every_declared_field(tmp_path: Path) -> None:
             input_ref="in",
             provenance_refs=("src",),
         ),
-        BenchmarkCase(case_id="full", panel="p", input_ref="ref", split="holdout"),
+        BenchmarkCase(
+            case_id="full",
+            panel="p",
+            input_ref="ref",
+            split="holdout",
+            metadata={"m": 1},
+            substrate_refs=("src",),
+        ),
     )
     assert inline.case_manifests == ("cases.json",)
+    assert (inline.executor, inline.evaluator, inline.acquisition) == (
+        "exe",
+        "eva",
+        "pacq",
+    )
+    assert inline.provenance_refs == ("src",)
     assert inline.metrics == (
         MetricDefinition(name="m"),
         MetricDefinition(name="n", direction="lower_is_better"),
@@ -355,6 +403,7 @@ def test_benchmark_panels_come_from_its_categories(tmp_path: Path) -> None:
         },
     )
     _write(tmp_path / "cat" / "panel.json", _panel("a"))
+    _write(tmp_path / "cat" / "own.json", {**_panel("r"), "category": "own"})
     path = _write(
         tmp_path / "b.json",
         {
@@ -366,7 +415,10 @@ def test_benchmark_panels_come_from_its_categories(tmp_path: Path) -> None:
                 {
                     "name": "inline",
                     "objective": "io",
-                    "panels": [{"name": "b", "objective": "bo"}],
+                    "panels": [
+                        {"name": "b", "objective": "bo"},
+                        {"manifest": "cat/own.json"},
+                    ],
                     "provenance_refs": ["r"],
                     "metadata": {"k": 1},
                 },
@@ -379,9 +431,11 @@ def test_benchmark_panels_come_from_its_categories(tmp_path: Path) -> None:
     referenced, inline = benchmark.categories
     assert [panel.identity for panel in referenced.panels] == ["referenced/a"]
     assert (inline.provenance_refs, inline.metadata) == (("r",), {"k": 1})
+    assert inline.panels[0].manifest_path == path
     assert [panel.identity for panel in benchmark.panels] == [
         "referenced/a",
         "inline/b",
+        "inline/r",
     ]
 
 
@@ -419,8 +473,9 @@ def test_a_case_without_an_id_is_rejected(tmp_path: Path) -> None:
         },
     )
 
-    with pytest.raises(ValueError, match="non-empty case_id"):
+    with pytest.raises(ValueError, match="non-empty case_id") as raised:
         load_benchmark(path)
+    assert str(path) in str(raised.value)
 
 
 def test_load_panel_manifest_files_the_panel_under_a_category(tmp_path: Path) -> None:
@@ -559,7 +614,13 @@ def test_loaders_reject_another_schema(
 def _topic(tmp_path: Path) -> TopicSpec.Config:
     _write(
         tmp_path / "category.json",
-        {"schema": _CATEGORY, "name": "c", "objective": "co", "provenance_refs": ["a"]},
+        {
+            "schema": _CATEGORY,
+            "name": "c",
+            "objective": "co",
+            "provenance_refs": ["a"],
+            "metadata": {"k": 1},
+        },
     )
     _write(tmp_path / "panel.json", _panel())
     _write(tmp_path / "other.json", _panel("q"))
@@ -619,6 +680,7 @@ def test_load_benchmark_from_topic_composes_enabled_panels(tmp_path: Path) -> No
         "co",
         ("a",),
     )
+    assert category.metadata == {"k": 1}
     assert category.panels == benchmark.panels
     assert benchmark.suites == (
         SuiteDefinition(name="s", tier="smoke", panels=("c/p",), protected=True),

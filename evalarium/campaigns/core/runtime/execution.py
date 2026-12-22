@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, TextIO, cast
+from typing import IO, BinaryIO, cast
 
 import contextlib
 import os
@@ -50,17 +50,17 @@ def run_native(options: NativeRunOptions) -> NativeRunArtifacts:
 
     """
     output_dir = options.output_dir.expanduser().resolve()
-    output_dir.mkdir(parents=True, exist_ok=False)
+    output_dir.mkdir(parents=True)
     environment = dict(options.environment or os.environ)
     if options.priml_source is not None:
         source = options.priml_source.expanduser().resolve()
         if not (source / "priml" / "__init__.py").is_file():
             raise RuntimeError(f"PriML source is invalid: {source}")
         environment["PYTHONPATH"] = os.pathsep.join(
-            filter(None, (str(source), environment.get("PYTHONPATH", ""))),
+            filter(None, (str(source), environment.get("PYTHONPATH"))),
         )
     log_path = output_dir / "priml.log"
-    with log_path.open("w", encoding="utf-8") as log:
+    with log_path.open("wb") as log:
         _run_logged(
             build_native_command(options.python, options.experiment),
             env=environment,
@@ -70,9 +70,21 @@ def run_native(options: NativeRunOptions) -> NativeRunArtifacts:
     return NativeRunArtifacts(
         run_dir=output_dir,
         log=log_path,
-        config=_first(output_dir, "config.json", directory=False),
-        metrics=_first(output_dir, "metrics.json", directory=False),
-        results=_first(output_dir, "results.json", directory=False),
+        config=_first(
+            output_dir,
+            "config.json",
+            directory=False,  # pragma: no mutate[truthiness] -- Only truth matters.
+        ),
+        metrics=_first(
+            output_dir,
+            "metrics.json",
+            directory=False,  # pragma: no mutate[truthiness] -- Only truth matters.
+        ),
+        results=_first(
+            output_dir,
+            "results.json",
+            directory=False,  # pragma: no mutate[truthiness] -- Only truth matters.
+        ),
         checkpoints=_first(output_dir, "checkpoints", directory=True),
     )
 
@@ -89,11 +101,11 @@ def _run_logged(
     command: list[str],
     *,
     env: Mapping[str, str],
-    log: TextIO,
+    log: BinaryIO,
     timeout_seconds: float,
 ) -> None:
     """Run ``command``, copying its output to ``log``, within the timeout."""
-    log.write(f"$ {' '.join(command)}\n")
+    log.write(f"$ {' '.join(command)}\n".encode())
     log.flush()
     started = time.monotonic()
     process = subprocess.Popen(  # noqa: S603 -- The command is the PriML launcher's own argv.
@@ -111,9 +123,9 @@ def _run_logged(
             remaining = timeout_seconds - (time.monotonic() - started)
             if remaining <= 0:
                 raise subprocess.TimeoutExpired(command, timeout_seconds)
-            for key, _ in selector.select(timeout=min(1.0, remaining)):
+            for key, _ in selector.select(timeout=remaining):
                 if chunk := os.read(key.fd, 4096):
-                    log.write(chunk.decode("utf-8", errors="replace"))
+                    log.write(chunk)
                     log.flush()
                 else:
                     selector.unregister(key.fileobj)

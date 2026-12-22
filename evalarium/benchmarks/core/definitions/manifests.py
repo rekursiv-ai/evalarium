@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from evalarium.benchmarks.core.definitions import (
+from evalarium.benchmarks.core.definitions.loaders import (
     load_case_manifest,
     load_provenance_manifest,
     manifest_exists,

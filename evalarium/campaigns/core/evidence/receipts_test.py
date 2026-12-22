@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from evalarium.campaigns.core.evidence import receipts
 from evalarium.campaigns.core.evidence.receipts import (
     RunReceipt,
     load_receipts,
@@ -66,8 +67,8 @@ def test_a_receipt_serializes_every_field() -> None:
 
 def test_written_receipts_load_back(tmp_path: Path) -> None:
     first, second = _receipt("r1"), _receipt("r2", treatment=None)
-    first.write(tmp_path / "b.json")
-    second.write(tmp_path / "a.json")
+    first.write(tmp_path / "z.json")
+    second.write(tmp_path / "y.json")
     (tmp_path / "other.json").write_text(json.dumps({"schema": "x"}))
     (tmp_path / "list.json").write_text("[]")
     (tmp_path / "broken.json").write_text("{")
@@ -80,8 +81,13 @@ def test_an_invalid_receipt_warns_with_its_bad_fields(tmp_path: Path) -> None:
     payload = {**_receipt().as_dict(), "status": 3}
     (tmp_path / "bad.json").write_text(json.dumps(payload))
 
-    with pytest.warns(UserWarning, match=r"invalid receipt .*bad\.json: status"):
+    with pytest.warns(
+        UserWarning,
+        match=r"invalid receipt .*bad\.json: status",
+    ) as caught:
         assert load_receipts(tmp_path) == ()
+
+    assert receipts.__file__ not in {warning.filename for warning in caught}
 
 
 def test_a_missing_directory_has_no_receipts(tmp_path: Path) -> None:
@@ -101,3 +107,9 @@ def test_merging_keeps_the_latest_per_treatment_and_run() -> None:
     merged = merge_receipts([old, other], [new_with_status, untreated])
 
     assert merged == (new_with_status, other, untreated)
+
+
+if __name__ == "__main__":
+    from evalarium.lib.testing.runner import test_main
+
+    test_main(__file__)

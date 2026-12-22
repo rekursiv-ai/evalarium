@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import hashlib
+import os
 import subprocess
 
 import pytest
@@ -15,8 +16,8 @@ if TYPE_CHECKING:
 
 
 def _git(root: Path, *args: str) -> str:
-    return subprocess.run(
-        [
+    return subprocess.run(  # noqa: S603 -- Tests pass fixed git subcommands.
+        [  # noqa: S607 -- Git is found on PATH.
             "git",
             "-C",
             str(root),
@@ -32,6 +33,15 @@ def _git(root: Path, *args: str) -> str:
         capture_output=True,
         text=True,
     ).stdout.strip()
+
+
+def _worktree_sha256(*files: tuple[bytes, bytes]) -> str:
+    digest = hashlib.sha256()
+    for name, content in files:
+        digest.update(
+            name + b"\0" + hashlib.sha256(content).hexdigest().encode() + b"\0",
+        )
+    return digest.hexdigest()
 
 
 @pytest.fixture
@@ -59,19 +69,22 @@ def test_outside_a_checkout_there_is_no_revision(tmp_path: Path) -> None:
 def test_a_clean_checkout_digests_its_files(checkout: Path) -> None:
     state = git_state(checkout)
 
-    expected = hashlib.sha256(b".gitignore\0ignored\n\0a.txt\0a\0").hexdigest()
     assert state == {
         "commit": _git(checkout, "rev-parse", "HEAD"),
         "dirty": False,
         "status": [],
-        "worktree_sha256": expected,
+        "worktree_sha256": _worktree_sha256(
+            (b".gitignore", b"ignored\n"),
+            (b"a.txt", b"a"),
+        ),
         "file_count": 2,
     }
 
 
 def test_untracked_and_deleted_files_change_the_state(checkout: Path) -> None:
     clean = git_state(checkout)
-    (checkout / "new.txt").write_text("n")
+    (checkout / "sub").mkdir()
+    (checkout / "sub" / "new.txt").write_text("n")
     (checkout / "ignored").write_text("skip")
     (checkout / "a.txt").unlink()
 
@@ -80,6 +93,26 @@ def test_untracked_and_deleted_files_change_the_state(checkout: Path) -> None:
     assert clean is not None
     assert state is not None
     assert state["dirty"]
-    assert sorted(state["status"]) == [" D a.txt", "?? new.txt"]
+    assert sorted(state["status"]) == [" D a.txt", "?? sub/new.txt"]
     assert state["file_count"] == 2
     assert state["worktree_sha256"] != clean["worktree_sha256"]
+
+
+def test_a_file_name_that_is_not_utf8_is_digested(checkout: Path) -> None:
+    (checkout / os.fsdecode(b"\xff")).write_bytes(b"x")
+
+    state = git_state(checkout)
+
+    expected = _worktree_sha256(
+        (b".gitignore", b"ignored\n"),
+        (b"a.txt", b"a"),
+        (b"\xff", b"x"),
+    )
+    assert state is not None
+    assert (state["worktree_sha256"], state["file_count"]) == (expected, 3)
+
+
+if __name__ == "__main__":
+    from evalarium.lib.testing.runner import test_main
+
+    test_main(__file__)

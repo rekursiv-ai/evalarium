@@ -41,7 +41,9 @@ class ManifestCaseProvider:
 
     def __init__(self, config: Config) -> None:
         if config.max_cases is not None and config.max_cases < 0:
-            raise ValueError("manifest case provider max_cases must be non-negative")
+            raise ValueError(
+                "manifest case provider max_cases must be non-negative",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self.source_root = config.source_root
         self.split = config.split
         self.max_cases = config.max_cases
@@ -146,7 +148,7 @@ class ManifestCaseProvider:
                 return candidate
         raise FileNotFoundError(
             f"case source {source!r} for {manifest_path} not found; "
-            "implicit acquisition is disabled",
+            "implicit acquisition is disabled",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
         )
 
     @classmethod
@@ -184,19 +186,21 @@ def _declared_ids(metadata: Mapping[str, PlainTree]) -> tuple[str, ...] | None:
     """Return the ``unit_ids`` a case source lists in its metadata, if any."""
     ids = from_plain(metadata.get("unit_ids"), tuple[str, ...], default=None)
     if ids is not None and any(not value.strip() for value in ids):
-        raise ValueError("case source metadata.unit_ids must be non-empty strings")
+        raise ValueError(
+            "case source metadata.unit_ids must be non-empty strings",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     return ids
 
 
 def _records(path: Path) -> list[MutablePlainTree]:
     """Read a JSON lines file, or a JSON list, ``cases`` list, or single record."""
-    text = path.read_text(encoding="utf-8")
+    data = path.read_bytes()
     suffix = path.suffix.lower()
     if suffix == ".jsonl":
-        return [json_loads(line) for line in text.splitlines() if line.strip()]
+        return [json_loads(line) for line in data.splitlines() if line.strip()]
     if suffix != ".json":
         raise ValueError(f"unsupported case source format: {path}")
-    value = json_loads(text)
+    value = json_loads(data)
     if isinstance(value, list):
         return value
     if isinstance(value, dict):

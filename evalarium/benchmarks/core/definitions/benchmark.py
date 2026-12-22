@@ -65,7 +65,7 @@ class ProvenanceEntry:
     kind: str
     name: str
     uri: str | None = None
-    revision: str | None = None
+    revision: str = ""
     license: str | None = None
     digest: str | None = None
     parents: tuple[str, ...] = ()
@@ -83,7 +83,7 @@ class ProvenanceEntry:
             raise ValueError(
                 "provenance uri must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
-        if self.revision is not None and not self.revision.strip():
+        if self.revision and not self.revision.strip():
             raise ValueError(
                 "provenance revision must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
@@ -354,7 +354,7 @@ class PanelDefinition:
     substrates: tuple[SubstrateReference, ...] = ()
     recipe: PanelRecipe | None = None
     provenance_refs: tuple[str, ...] = ()
-    category: str | None = None
+    category: str = ""
     selection: Mapping[str, PlainTree] = field(default_factory=dict[str, PlainTree])
     manifest_path: Path | None = field(default=None, compare=False, repr=False)
 
@@ -385,7 +385,7 @@ class PanelDefinition:
             raise ValueError("benchmark panel substrate references must be unique")
         if any(not value.strip() for value in self.provenance_refs):
             raise ValueError("benchmark panel provenance references must not be empty")
-        if self.category is not None and not self.category.strip():
+        if self.category and not self.category.strip():
             raise ValueError("benchmark panel category must not be empty")
         if any(not key.strip() for key in self.selection):
             raise ValueError("benchmark panel selection keys must not be empty")

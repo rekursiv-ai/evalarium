@@ -177,8 +177,7 @@ def _configure(
 ) -> Evaluation.Config:
     """Resolve a factory and apply overrides, local runtime values, and output."""
     config = _evaluation(factory_path)
-    if overrides:
-        apply_overrides(config, list(overrides))
+    apply_overrides(config, list(overrides))
     if local_runtime is not None:
         local = load_local_runtime(local_runtime)
         if isinstance(config.runtime, RuntimeBinding.Config):

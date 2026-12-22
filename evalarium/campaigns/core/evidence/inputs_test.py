@@ -46,7 +46,7 @@ def test_an_input_needs_its_identity(fields: dict[str, str], message: str) -> No
             name=values["name"],
             kind=values["kind"],
             source=values["source"],
-            digest=values.get("digest"),
+            digest=values.get("digest", ""),
         )
 
 

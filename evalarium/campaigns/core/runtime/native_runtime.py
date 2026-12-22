@@ -42,7 +42,6 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
         )
     try:
         head = git_output(target.repository, "rev-parse", "HEAD").decode().strip()
-        dirty = git_output(target.repository, "status", "--porcelain").strip()
         untracked = git_output(
             target.repository,
             "ls-files",
@@ -57,8 +56,7 @@ def validate_native_runtime(target: NativeRuntimeTarget) -> None:
         raise RuntimeError(
             f"{target.owner} revision mismatch: {head} != {target.revision}",
         )
-    if dirty:
-        _check_dirty(target, untracked.splitlines())
+    _check_dirty(target, untracked.splitlines())
     for kind, path in (("executable", target.executable), ("python", target.python)):
         if path is not None and not path.is_file():
             raise FileNotFoundError(f"{target.owner} {kind} does not exist: {path}")
@@ -132,9 +130,11 @@ def _check_dirty(target: NativeRuntimeTarget, untracked: list[str]) -> None:
         )
     ]
     if unexpected:
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         raise RuntimeError(
             f"{target.owner} dirty runtime has untracked files: {', '.join(unexpected)}",
         )
+        # pragma: no mutate end
     patch = git_output(target.repository, "diff", "--binary", "HEAD")
     if not patch:
         return
@@ -160,7 +160,7 @@ def _check_imports(target: NativeRuntimeTarget) -> None:
     source = os.pathsep.join(str(path) for path in target.source_paths)
     if source:
         environment["PYTHONPATH"] = os.pathsep.join(
-            filter(None, (source, environment.get("PYTHONPATH", ""))),
+            filter(None, (source, environment.get("PYTHONPATH"))),
         )
     try:
         completed = subprocess.run(  # noqa: S603 -- The interpreter is the pinned runtime's own.
@@ -169,7 +169,7 @@ def _check_imports(target: NativeRuntimeTarget) -> None:
             # declared source paths through ``sys.path[0]``.
             cwd=str(target.repository),
             env=environment,
-            check=False,
+            check=False,  # pragma: no mutate[truthiness] -- Only falsity matters.
             capture_output=True,
             text=True,
         )

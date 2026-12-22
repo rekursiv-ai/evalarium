@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TextIO
+from typing import BinaryIO
 
 import os
 import re
@@ -99,7 +99,7 @@ class KnowOpHostConnection:
 
         """
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        with log_path.open("w", encoding="utf-8") as handle:
+        with log_path.open("wb") as handle:
             process = subprocess.Popen(  # noqa: S603 -- The argv is the KnowOp CLI's own.
                 [
                     str(knowop),
@@ -160,10 +160,10 @@ class KnowOpRunSpec:
     knowop: Path
     sagent_args: tuple[str, ...] = ()
     cwd: Path | None = None
-    profile: str | None = None
-    host: str | None = None
+    profile: str = ""
+    host: str = ""
     check_connection: bool = False
-    remote_cwd: str | None = None
+    remote_cwd: str = ""
     environment: Mapping[str, str] | None = None
     """Environment for the local launcher; ``None`` inherits this process's."""
 
@@ -176,16 +176,16 @@ class KnowOpRunSpec:
     system_prompt: str = ""
     """Campaign instructions appended through KnowOp's native Sagent flag."""
 
-    initial_prompt: str | None = None
+    initial_prompt: str = ""
     """First user task delivered through KnowOp's native session relay."""
 
-    session_name: str | None = None
+    session_name: str = ""
     """Optional Chat name for the native session."""
 
     trax: Path | None = None
     """Native ``trax`` executable used for session input delivery."""
 
-    time_limit: str | None = None
+    time_limit: str = ""
     """KnowOp's native wall-clock limit, passed before the ``--`` separator."""
 
     timeout_seconds: float | None = None
@@ -234,11 +234,17 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
 
     """
     if spec.session_environment_mode not in {"prompt", "native"}:
-        raise ValueError("session_environment_mode must be 'prompt' or 'native'")
+        raise ValueError(
+            "session_environment_mode must be 'prompt' or 'native'",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     if spec.launch_attempts < 1:
-        raise ValueError("launch_attempts must be at least one")
+        raise ValueError(
+            "launch_attempts must be at least one",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     if spec.launch_retry_delay_seconds < 0:
-        raise ValueError("launch_retry_delay_seconds must be non-negative")
+        raise ValueError(
+            "launch_retry_delay_seconds must be non-negative",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     if spec.check_connection:
         validate_knowop_connection(spec)
     command = [str(spec.knowop), *_profile(spec), "run", "--headless"]
@@ -261,7 +267,7 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     completed = _launch(spec, command)
     output = completed.stdout + completed.stderr
-    log_path.write_text(output, encoding="utf-8")
+    log_path.write_bytes(output.encode())
     if completed.returncode:
         lowered = output.lower()
         if (
@@ -269,12 +275,14 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
             and "422" in lowered
             and "environment" in lowered
         ):
+            # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
             raise KnowOpDeploymentError(
                 "KnowOp server rejected native session environment forwarding. "
                 "Upgrade the selected KnowOp server to the ProcessSpec.environment "
                 "revision, or declare prompt mode and provision the host connection "
                 "with the campaign environment before launching.",
             )
+            # pragma: no mutate end
         raise subprocess.CalledProcessError(
             completed.returncode,
             command,
@@ -284,7 +292,7 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
     if spec.initial_prompt:
         if session_id is None:
             raise RuntimeError(
-                "KnowOp did not return a session id for initial prompt delivery",
+                "KnowOp did not return a session id for initial prompt delivery",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         trax = spec.trax or spec.knowop.with_name("trax")
         output += _checked(
@@ -301,7 +309,9 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
         )
     if spec.wait:
         if session_id is None:
-            raise RuntimeError("KnowOp cannot wait without a session id")
+            raise RuntimeError(
+                "KnowOp cannot wait without a session id",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         wait_command = [
             str(spec.knowop),
             *_profile(spec, needed="waiting for a session"),
@@ -322,13 +332,12 @@ def run_knowop(spec: KnowOpRunSpec) -> KnowOpRunResult:
                 [str(spec.knowop), *_profile(spec), "run", "--stop", session_id],
                 timeout=30,
             )
-            log_path.write_text(
-                f"{output}\n{stopped.stdout + stopped.stderr}",
-                encoding="utf-8",
+            log_path.write_bytes(
+                f"{output}\n{stopped.stdout + stopped.stderr}".encode(),
             )
             raise KnowOpExecutionTimeout(
                 f"KnowOp session {session_id} exceeded {spec.timeout_seconds}s "
-                "and was stopped",
+                "and was stopped",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
                 session_id=session_id,
                 session_log=session_log,
             ) from error
@@ -364,7 +373,7 @@ def validate_knowop_connection(spec: KnowOpRunSpec) -> None:
         if not _host_online(output, spec.host):
             raise KnowOpDeploymentError(
                 f"KnowOp host {spec.host!r} is not online; "
-                "connect the approved host first",
+                "connect the approved host first",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
     elif not re.search(
         r"^host:\s+\S+\s+online.*\(this computer\)",
@@ -372,7 +381,7 @@ def validate_knowop_connection(spec: KnowOpRunSpec) -> None:
         re.MULTILINE,
     ):
         raise KnowOpDeploymentError(
-            "KnowOp has no online current host; connect the approved computer first",
+            "KnowOp has no online current host; connect the approved computer first",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
         )
 
 
@@ -435,7 +444,7 @@ def _checked(
     """Run a follow-up command, append its output to the log, and require success."""
     completed = _run(spec, command)
     output = completed.stdout + completed.stderr
-    log_path.write_text(logged + output, encoding="utf-8")
+    log_path.write_bytes((logged + output).encode())
     if completed.returncode:
         raise subprocess.CalledProcessError(
             completed.returncode,
@@ -516,7 +525,6 @@ def _download_session(
     """Preserve the native session journal before a timed-out wait is stopped."""
     if not spec.profile:
         return None
-    destination.parent.mkdir(parents=True, exist_ok=True)
     command = [
         *_profile(spec),
         "session",
@@ -545,7 +553,7 @@ __all__ = [
 
 def _await_host(
     process: subprocess.Popen[str],
-    handle: TextIO,
+    handle: BinaryIO,
     *,
     knowop: Path,
     profile: str,

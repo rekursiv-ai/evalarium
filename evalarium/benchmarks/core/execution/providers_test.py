@@ -217,17 +217,36 @@ def test_max_cases_caps_the_cases(
 def test_selector_and_selection_prefixes_both_filter(tmp_path: Path) -> None:
     _jsonl(
         tmp_path / "s.jsonl",
-        {"id": "keep", "task": "math-1", "lang": "en-us"},
-        {"id": "a", "task": "math-2", "lang": "fr"},
-        {"id": "b", "task": "code-1", "lang": "en-gb"},
+        {
+            "id": "keep",
+            "task": "math-1",
+            "lang": "en-us",
+            "rule": "x=1",
+            "split": "dev",
+        },
+        {"id": "a", "task": "math-2", "lang": "fr", "rule": "x=1", "split": "dev"},
+        {"id": "b", "task": "code-1", "lang": "en-gb", "rule": "x=1", "split": "dev"},
+        {"id": "c", "task": "math-3", "lang": "en", "rule": "x=1", "split": "devx"},
+        {"id": "d", "task": "math-4", "lang": "en", "rule": "x", "split": "dev"},
     )
     panel = _panel(
         tmp_path,
-        _source("s.jsonl", 1, selector="task_prefix=math;;"),
+        _source("s.jsonl", 1, selector=";task_prefix=math;;rule=x=1;split=dev"),
         selection={"lang_prefix": "en", "other": "ignored"},
     )
 
     assert _ids(_provider(), panel) == ["keep"]
+
+
+@pytest.mark.parametrize("prefix", ["N", "X"])
+def test_a_record_without_the_field_matches_no_prefix(
+    tmp_path: Path,
+    prefix: str,
+) -> None:
+    _jsonl(tmp_path / "s.jsonl", {"id": "a"}, {"id": "b", "task": f"{prefix}1"})
+    panel = _panel(tmp_path, _source("s.jsonl", 1, selector=f"task_prefix={prefix}"))
+
+    assert _ids(_provider(), panel) == ["b"]
 
 
 @pytest.mark.parametrize(

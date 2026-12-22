@@ -29,7 +29,6 @@ from evalarium.evals.core.config.evaluation import (
     EvalComponent,
     Evaluation,
     EvaluationProtocolRunner,
-    ExecutionPlan,
     NoOpExecutor,
 )
 from evalarium.evals.core.config.treatments import IntegrationBinding, TreatmentSpec
@@ -37,6 +36,8 @@ from evalarium.evals.core.config.treatments import IntegrationBinding, Treatment
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from evalarium.evals.core.config.plan import ExecutionPlan
 
 
 class FakeStage:
@@ -361,7 +362,7 @@ def _session(plan: ExecutionPlan) -> Mapping[str, str]:
 
 def _empty_session(plan: ExecutionPlan) -> Mapping[str, str]:
     del plan
-    return {}
+    return dict[str, str]()
 
 
 def test_the_plan_gathers_environments_and_limits(

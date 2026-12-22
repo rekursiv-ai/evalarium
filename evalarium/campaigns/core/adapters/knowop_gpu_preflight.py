@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import os
 import re
@@ -24,10 +25,10 @@ class KnowOpGpuPreflightSpec:
     """Native inputs for a minimal scheduler/image check."""
 
     knowop: Path
-    profile: str | None = None
+    profile: str = ""
     cwd: Path | None = None
     environment: Mapping[str, str] | None = None
-    campaign: str | None = None
+    campaign: str = ""
     label: str = "rekursiv-gpu-preflight"
     gpus: int = 1
     minutes: int = 1
@@ -67,12 +68,14 @@ def run_knowop_gpu_preflight(
         in time; it carries KnowOp's status and log text for the caller.
 
     """
+    # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
     if spec.gpus < 1:
         raise ValueError("gpus must be at least one")
     if spec.minutes < 1:
         raise ValueError("minutes must be at least one")
     if spec.timeout_seconds <= 0 or spec.poll_seconds <= 0:
         raise ValueError("preflight timeouts must be positive")
+    # pragma: no mutate end
     submit = ["job", "submit", "--gpus", str(spec.gpus), "--minutes", str(spec.minutes)]
     submit.extend(("--label", spec.label))
     if spec.campaign:
@@ -83,7 +86,7 @@ def run_knowop_gpu_preflight(
         raise KnowOpDeploymentError(
             f"KnowOp GPU preflight submission failed: {output.strip()}",
         )
-    found = re.search(r"(?:job\s*:\s*)?(\d+)\b", output, re.IGNORECASE)
+    found = re.search(r"(\d+)\b", output)
     if found is None:
         raise KnowOpDeploymentError(
             f"KnowOp GPU preflight returned no job id: {output.strip()}",
@@ -112,18 +115,21 @@ def _await_terminal(
 ) -> tuple[str, str]:
     """Poll a job's status until it ends; return the status text and state."""
     deadline = time.monotonic() + spec.timeout_seconds
-    status = ""
-    while time.monotonic() < deadline:
+    while True:
         status = _output(_run(spec, ("job", "status", str(job_id))))
-        found = re.search(r"^state:\s*(\w+)", status, re.IGNORECASE | re.MULTILINE)
-        state = found.group(1).lower() if found else "unknown"
-        if state in {"completed", "failed", "cancelled", "canceled"}:
-            return status, state
+        found = re.search(
+            r"^state:\s*(completed|failed|cancelled|canceled)\b",  # pragma: no mutate[case-insensitive] -- IGNORECASE reads the pattern.
+            status,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        if found:
+            return status, cast(str, found.group(1)).lower()
+        if time.monotonic() >= deadline:
+            raise KnowOpDeploymentError(
+                f"KnowOp GPU preflight job {job_id} did not reach terminal state: "
+                f"{status.strip()}",
+            )
         sleep(spec.poll_seconds)
-    raise KnowOpDeploymentError(
-        f"KnowOp GPU preflight job {job_id} did not reach terminal state: "
-        f"{status.strip()}",
-    )
 
 
 def _run(

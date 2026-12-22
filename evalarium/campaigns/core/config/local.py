@@ -17,28 +17,28 @@ if TYPE_CHECKING:
 class LocalRuntimeData(Dataclass):
     """Plain data loaded from a gitignored ``runtime.local.json``."""
 
-    scratch_dir: str | None = None
+    scratch_dir: str = ""
     """Base directory for generated run artifacts and databases."""
 
-    knowop_repo: str | None = None
+    knowop_repo: str = ""
     """Local path to KnowOp repository checkout."""
 
-    knowop_python: str | None = None
+    knowop_python: str = ""
     """Local path to KnowOp Python interpreter."""
 
-    knowop_host: str | None = None
+    knowop_host: str = ""
     """Operator-approved KnowOp host identifier."""
 
-    sagent_repo: str | None = None
+    sagent_repo: str = ""
     """Local path to Sagent repository checkout."""
 
-    priml_repo: str | None = None
+    priml_repo: str = ""
     """Local path to PriML repository checkout."""
 
-    priml_python: str | None = None
+    priml_python: str = ""
     """Local path to PriML Python interpreter."""
 
-    trackinizer_repo: str | None = None
+    trackinizer_repo: str = ""
     """Local path to Trackinizer repository checkout."""
 
     values: MutableMapping[str, str] = field(default_factory=dict[str, str])

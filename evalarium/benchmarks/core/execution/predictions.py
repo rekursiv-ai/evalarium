@@ -93,7 +93,7 @@ def write_raw_predictions(
         json.dumps(record.as_dict(), sort_keys=True, separators=(",", ":")) + "\n"
         for record in records
     ]
-    destination.write_text("".join(lines), encoding="utf-8")
+    destination.write_bytes("".join(lines).encode())
     return destination
 
 
@@ -109,7 +109,7 @@ def load_raw_predictions(source: Path) -> tuple[RawPredictionRecord, ...]:
     """
     return tuple(
         RawPredictionRecord.from_dict(json_loads(line, dict[str, PlainTree]))
-        for line in source.read_text(encoding="utf-8").splitlines()
+        for line in source.read_bytes().splitlines()
         if line.strip()
     )
 
@@ -143,7 +143,9 @@ def rescore_predictions(
 
     """
     if not scorer_id.strip() or not scorer_version.strip():
-        raise ValueError("scorer_id and scorer_version must not be empty")
+        raise ValueError(
+            "scorer_id and scorer_version must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     results: list[CaseEvaluationResult] = []
     for prediction in load_raw_predictions(predictions_path):
         result = score_fn(prediction)

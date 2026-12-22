@@ -23,7 +23,7 @@ class InputRef:
     name: str
     kind: str
     source: str
-    digest: str | None = None
+    digest: str = ""
     owner: str | None = None
     required: bool = True
 
@@ -32,7 +32,7 @@ class InputRef:
             raise ValueError(
                 "input name, kind, and source must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
-        if self.digest is not None and not self.digest.strip():
+        if self.digest and not self.digest.strip():
             raise ValueError(
                 "input digest must not be empty when provided",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )

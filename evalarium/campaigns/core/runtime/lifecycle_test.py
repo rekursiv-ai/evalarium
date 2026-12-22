@@ -33,19 +33,23 @@ class Target:
 
 def test_requested_phases_run_in_order(tmp_path: Path) -> None:
     target = Target()
+    evidence_dir = tmp_path / "run" / "ev"
 
     evidence = run_target_phases(
         target,
         ("prepare", "preflight"),
-        evidence_dir=tmp_path / "ev",
+        evidence_dir=evidence_dir,
     )
+    again = run_target_phases(target, ("preflight",), evidence_dir=evidence_dir)
 
     assert evidence == {"preflight": {"ok": True}}
+    assert again == evidence
     assert target.calls == [
-        ("prepare", tmp_path / "ev"),
-        ("preflight", tmp_path / "ev"),
+        ("prepare", evidence_dir),
+        ("preflight", evidence_dir),
+        ("preflight", evidence_dir),
     ]
-    assert (tmp_path / "ev").is_dir()
+    assert evidence_dir.is_dir()
 
 
 def test_no_phases_need_no_target() -> None:

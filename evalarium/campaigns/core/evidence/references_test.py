@@ -30,7 +30,6 @@ def test_a_reference_needs_its_identity(
 def test_a_repository_is_a_reference() -> None:
     reference = RepositoryReference(owner="sagent", name="checkout", revision="abc")
 
-    assert isinstance(reference, NativeReference)
     assert reference.revision == "abc"
 
 
@@ -51,3 +50,9 @@ def test_a_factory_name_must_be_module_colon_attribute(name: str) -> None:
 def test_a_factory_still_needs_an_owner() -> None:
     with pytest.raises(ValueError, match="owner and name must not be empty"):
         FactoryReference(owner=" ", name="m:a")
+
+
+if __name__ == "__main__":
+    from evalarium.lib.testing.runner import test_main
+
+    test_main(__file__)

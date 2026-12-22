@@ -78,7 +78,7 @@ def run_benchmark(
     """
     candidate = candidate or {}
     runtime = runtime or {}
-    case_providers = case_providers or {}
+    case_providers = case_providers or dict[str, BenchmarkCaseProvider]()
     expected_cases: list[str] = []
     results: list[CaseEvaluationResult] = []
     for panel in definition.panels if panels is None else panels:
@@ -130,7 +130,7 @@ def _run_panel(
             isinstance(executor, BenchmarkBatchExecutor)
             and isinstance(evaluator, BenchmarkBatchEvaluator)
         ):
-            reason = "panel batch adapters must provide both execute_panel and evaluate_panel"
+            reason = "panel batch adapters must provide both execute_panel and evaluate_panel"  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             return [_failed_result(definition, panel, case, reason) for case in cases]
         try:
             execution = executor.execute_panel(
@@ -184,7 +184,9 @@ def _by_case(scored: Iterable[CaseEvaluationResult]) -> dict[str, CaseEvaluation
     results = tuple(scored)
     by_case = {result.case_id: result for result in results}
     if len(by_case) != len(results):
-        raise ValueError("panel batch evaluator returned duplicate case ids")
+        raise ValueError(
+            "panel batch evaluator returned duplicate case ids",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     return by_case
 
 
@@ -226,7 +228,8 @@ def _failed_result(
         status="failed",
         validity="invalid",
         provenance={"panel_provenance_refs": panel.provenance_refs},
-        failure_reason=reason or "adapter failure",
+        failure_reason=reason
+        or "adapter failure",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
     )
 
 

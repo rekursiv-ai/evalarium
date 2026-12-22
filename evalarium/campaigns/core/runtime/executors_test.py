@@ -28,6 +28,7 @@ from evalarium.campaigns.core.runtime.executors import (
     PriMLNativeExecutor,
     build_trackinizer_lifecycle,
 )
+from evalarium.campaigns.core.runtime.preflight import DeploymentPreflightError
 from evalarium.evals.core.config.evaluation import EvalComponent, Evaluation
 from evalarium.evals.core.config.treatments import TreatmentSpec
 
@@ -113,7 +114,10 @@ def test_priml_execution_runs_the_campaign_factory(
         artifacts=NativeRunArtifacts(
             run_dir=tmp_path,
             log=tmp_path / "log",
+            config=tmp_path / "config",
             metrics=metrics,
+            results=tmp_path / "results",
+            checkpoints=tmp_path / "ckpt",
         ),
     )
     _install_priml(monkeypatch, fake)
@@ -123,21 +127,33 @@ def test_priml_execution_runs_the_campaign_factory(
     evaluation = _evaluation(tmp_path, campaign=_campaign(), runtime=runtime)
     config = PriMLNativeExecutor.Config()
     config.overrides = ("a=1",)
+    executor = config.make()
+    plan = evaluation.prepare_plan(run_id="r", native_revisions={"priml": "abc"})
 
-    result = config.make().execute(evaluation, run_id="r")
+    result = executor.execute(evaluation, run_id="r", plan=plan)
 
-    assert result.status == "complete"
+    assert executor.config == config
+    assert (result.status, result.run_id) == ("complete", "r")
+    assert result.native_revisions == {"priml": "abc"}
     assert result.metrics == {"acc": 1.0}
     assert result.artifacts == {
         "run_dir": str(tmp_path),
         "log": str(tmp_path / "log"),
+        "config": str(tmp_path / "config"),
         "metrics": str(metrics),
+        "results": str(tmp_path / "results"),
+        "checkpoints": str(tmp_path / "ckpt"),
     }
     python, experiment, source = fake.validated[0]
     assert (python, source) == (Path(sys.executable), tmp_path / "src")
     assert (experiment.factory.owner, experiment.factory.name) == ("o", "m:f")
     assert experiment.overrides == ("a=1",)
     options = fake.runs[0]
+    assert options.experiment is experiment
+    assert (options.python, options.priml_source) == (
+        Path(sys.executable),
+        tmp_path / "src",
+    )
     assert options.timeout_seconds == 300.0
     assert options.output_dir == tmp_path / "out/eval/arm/r"
     assert options.environment is not None
@@ -204,7 +220,7 @@ def test_a_priml_failure_is_a_failed_result(
 
     result = config.make().execute(evaluation, run_id="r")
 
-    assert result.status == "failed"
+    assert (result.status, result.run_id) == ("failed", "r")
     assert result.failure_reason == "RuntimeError: launcher died"
     assert result.artifacts == {"log": str(tmp_path / "out/eval/arm/r/priml.log")}
     assert fake.runs[0].timeout_seconds == 5.0
@@ -272,11 +288,14 @@ def _executor(**fields: object) -> KnowOpNativeExecutor:
 
 
 def test_knowop_submission_is_off_by_default(tmp_path: Path) -> None:
-    result = (
-        KnowOpNativeExecutor.Config().make().execute(_evaluation(tmp_path), run_id="r")
-    )
+    config = KnowOpNativeExecutor.Config()
+    executor = config.make()
 
-    assert result.status == "dry_run"
+    result = executor.execute(_evaluation(tmp_path), run_id="r")
+
+    assert executor.config == config
+    assert (result.status, result.run_id) == ("dry_run", "r")
+    assert set(result.diagnostics) == {"note", "treatment"}
     assert result.diagnostics["treatment"] == "arm"
 
 
@@ -289,6 +308,20 @@ def _target(tmp_path: Path) -> TrackinizerTarget.Config:
     target.service_key_name = "key"
     (tmp_path / "key").write_text("secret\n", encoding="utf-8")
     return target
+
+
+def _native_knowop(
+    tmp_path: Path,
+    *,
+    capabilities: tuple[str, ...],
+) -> NativeRuntimeTarget.Config:
+    native = NativeRuntimeTarget.Config()
+    native.owner = "knowop"
+    native.revision = "r"
+    native.repository = tmp_path
+    native.python = Path(sys.executable)
+    native.capabilities = capabilities
+    return native
 
 
 def test_a_managed_remote_session_runs_against_its_target(
@@ -309,13 +342,11 @@ def test_a_managed_remote_session_runs_against_its_target(
     knowop.shutdown_grace_seconds = 5.0
     knowop.session_environment["S"] = "1"
     runtime.knowop = knowop
-    native = NativeRuntimeTarget.Config()
-    native.owner = "knowop"
-    native.revision = "r"
-    native.repository = tmp_path
-    native.python = Path(sys.executable)
-    native.capabilities = ("knowop.process_environment.v1",)
-    runtime.native_runtimes["knowop"] = native
+    runtime.native_runtimes["knowop"] = _native_knowop(
+        tmp_path,
+        capabilities=("knowop.process_environment.v1",),
+    )
+    runtime.launcher_environment["L"] = "1"
     runtime.values.update(
         {"time_limit": "60", "trax": "trax", "result_path": "/srv/run/result.json"},
     )
@@ -330,23 +361,43 @@ def test_a_managed_remote_session_runs_against_its_target(
         target_name="t",
     )
     executor = _executor(initial_prompt="go", sagent_args=("--x",))
+    run_id = "run-12345678"
+    plan = evaluation.prepare_plan(run_id=run_id, native_revisions={"knowop": "r"})
 
-    result = executor.execute(evaluation, run_id="run-12345678")
+    result = executor.execute(evaluation, run_id=run_id, plan=plan)
 
-    assert result.status == "complete"
+    run_dir = tmp_path / "out/eval/arm" / run_id
+    assert (result.status, result.run_id) == ("complete", run_id)
+    assert result.native_revisions == {"knowop": "r"}
     assert result.native_ids == {"knowop_session": "s-1"}
+    assert result.artifacts["log"] == str(run_dir / "knowop.log")
     assert result.artifacts["campaign_result"] == "/srv/run/result.json"
     assert result.artifacts["prompt_sources"] == [str(tmp_path / "p.md")]
     assert result.artifacts["skill_sources"] == [str(tmp_path / "s.md")]
     assert isinstance(result.artifacts["prompt_sha256"], str)
     assert fake.connection.stopped == [True]
     host = fake.hosts[0]
-    assert (host["profile"], host["host"]) == ("p", "h")
+    assert set(host) == {
+        "knowop",
+        "profile",
+        "host",
+        "environment",
+        "log_path",
+        "timeout_seconds",
+    }
+    assert (host["knowop"], host["profile"], host["host"]) == (Path("knowop"), "p", "h")
+    assert (host["log_path"], host["timeout_seconds"]) == (
+        run_dir / "knowop-host.log",
+        300.0,
+    )
     assert isinstance(host["environment"], dict)
     token = (tmp_path / "key").read_text(encoding="utf-8").strip()
     assert host["environment"]["TRACKINIZER_TOKEN"] == token
     spec = fake.specs[0]
     assert (spec.host, spec.remote_cwd, spec.cwd) == ("h", "/srv/run", None)
+    assert (spec.profile, spec.session_environment_mode) == ("p", "native")
+    assert spec.environment is not None
+    assert spec.environment["L"] == "1"
     assert spec.session_environment == {
         "S": "1",
         "TRACKINIZER_URL": "https://trackinizer.example",
@@ -365,16 +416,16 @@ def test_a_managed_remote_session_runs_against_its_target(
 @pytest.mark.parametrize(
     ("values", "expected"),
     [
-        ({"launcher_cwd": "/l"}, (Path("/l"), None)),
+        ({"launcher_cwd": "/l"}, (Path("/l"), "")),
         ({"cwd": "/c"}, (Path("/c"), "/c")),
-        ({}, (None, None)),
+        ({}, (None, "")),
     ],
 )
 def test_a_local_session_runs_in_the_declared_directory(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     values: dict[str, str],
-    expected: tuple[Path | None, str | None],
+    expected: tuple[Path | None, str],
 ) -> None:
     fake = _install_knowop(monkeypatch)
     runtime = RuntimeBinding.Config()
@@ -386,7 +437,7 @@ def test_a_local_session_runs_in_the_declared_directory(
 
     spec = fake.specs[0]
     assert (spec.cwd, spec.remote_cwd) == expected
-    assert spec.host is None
+    assert spec.host == ""
     assert spec.wait
 
 
@@ -405,15 +456,19 @@ def test_an_executor_directory_overrides_the_runtime_ones(
     assert (fake.specs[0].cwd, fake.specs[0].knowop) == (tmp_path, Path("ko"))
 
 
-@pytest.mark.parametrize("fields", [{"submit_only": True}, {}])
+@pytest.mark.parametrize(
+    ("fields", "submit_only"),
+    [({"submit_only": True}, ""), ({}, " Yes "), ({}, "1"), ({}, "True")],
+)
 def test_a_submitted_session_is_not_awaited(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fields: dict[str, object],
+    submit_only: str,
 ) -> None:
     _install_knowop(monkeypatch)
     runtime = RuntimeBinding.Config()
-    runtime.values["submit_only"] = "" if fields else " Yes "
+    runtime.values["submit_only"] = submit_only
     evaluation = _evaluation(tmp_path, runtime=runtime)
     executor = _executor(**fields)
 
@@ -434,7 +489,7 @@ def test_a_session_without_an_id_failed(
 
     result = executor.execute(evaluation, run_id="r")
 
-    assert result.status == "failed"
+    assert (result.status, result.run_id) == ("failed", "r")
     assert result.failure_reason == "KnowOp completed without returning a session id"
     assert result.artifacts == {"log": str(tmp_path / "out/eval/arm/r/knowop.log")}
 
@@ -474,7 +529,88 @@ def test_an_unusable_session_setup_is_a_failed_result(
     result = executor.execute(evaluation, run_id="r")
 
     assert (result.status, result.failure_reason) == ("failed", message)
+    assert result.run_id == "r"
     assert fake.specs == []
+
+
+def test_a_native_session_environment_needs_the_runtime_capability(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _install_knowop(monkeypatch)
+    runtime = _knowop_runtime(session_environment_mode="native")
+    runtime.native_runtimes["knowop"] = _native_knowop(tmp_path, capabilities=())
+    evaluation = _evaluation(tmp_path, runtime=runtime)
+
+    result = _executor().execute(evaluation, run_id="r")
+
+    assert result.failure_reason == (
+        "RuntimeError: KnowOp runtime is missing required capabilities: "
+        "knowop.process_environment.v1"
+    )
+    assert fake.specs == []
+
+
+def test_runtime_values_place_the_session_when_knowop_config_is_silent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _install_knowop(monkeypatch)
+    runtime = _knowop_runtime(connection_check=True)
+    runtime.values.update(
+        {
+            "knowop_profile": "vp",
+            "knowop_host": "vh",
+            "knowop_remote_cwd": "/srv/v",
+            "cwd": "/c",
+        },
+    )
+    evaluation = _evaluation(tmp_path, runtime=runtime)
+
+    _executor().execute(evaluation, run_id="r")
+
+    spec = fake.specs[0]
+    assert (spec.profile, spec.host, spec.remote_cwd) == ("vp", "vh", "/srv/v")
+    assert spec.cwd is None
+    assert spec.check_connection
+
+
+def _loopback_runtime(network_scope: str) -> RuntimeBinding.Config:
+    runtime = _knowop_runtime(host="h", remote_cwd="/srv", network_scope=network_scope)
+    target = TrackinizerTarget.Config()
+    target.name = "t"
+    target.url = "http://127.0.0.1:1"
+    runtime.targets["t"] = target
+    return runtime
+
+
+def test_a_remote_session_cannot_reach_an_undeclared_loopback_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _install_knowop(monkeypatch)
+    evaluation = _evaluation(tmp_path, runtime=_loopback_runtime(""), target_name="t")
+
+    with pytest.raises(DeploymentPreflightError):
+        _executor().execute(evaluation, run_id="r")
+
+    assert fake.specs == []
+
+
+def test_a_declared_loopback_scope_lets_a_remote_session_reach_its_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _install_knowop(monkeypatch)
+    evaluation = _evaluation(
+        tmp_path,
+        runtime=_loopback_runtime("loopback"),
+        target_name="t",
+    )
+
+    _executor().execute(evaluation, run_id="r")
+
+    assert fake.specs[0].host == "h"
 
 
 def test_a_fractional_time_limit_is_rejected(
@@ -575,39 +711,96 @@ def test_the_system_prompt_reserves_drain_time(
     assert "use the exact command" not in prompt
 
 
-def test_the_system_prompt_states_the_target_and_session_environment(
+def test_a_bare_system_prompt_states_the_defaults(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    runtime = _knowop_runtime()
-    assert isinstance(runtime.knowop, KnowOpRuntime.Config)
-    runtime.knowop.session_environment["RUN"] = "x"
-    runtime.targets["t"] = _target(tmp_path)
+    fake = _install_knowop(monkeypatch)
 
-    prompt = _prompt(tmp_path, monkeypatch, runtime=runtime, target_name="t")
+    _executor().execute(_evaluation(tmp_path), run_id="r")
 
-    assert "Resolved native target context (authoritative):\n" in prompt
-    assert "- graph target: g\n" in prompt
-    assert "use the exact command provided above: " in prompt
-    assert "- Trax executable: " in prompt
-    assert "Authoritative session environment (use these exact values):\n" in prompt
-    assert "- RUN=x\n" in prompt
+    spec = fake.specs[0]
+    assert (spec.knowop, spec.trax, spec.time_limit) == (Path("knowop"), None, "")
+    assert spec.system_prompt == (
+        "\n\nResolved native execution target for this run (authoritative):\n"
+        "- KnowOp executable: knowop\n"
+        "- KnowOp profile: <unspecified>\n"
+        "- KnowOp host: <unspecified>\n"
+        "- Campaign result JSON: <declare result_path>\n"
+        "- Parent session limit: provider-defined; reserve drain time explicitly\n"
+        "When invoking native tools, use the authoritative values above; do "
+        "not use saved defaults or another campaign.\n"
+    )
 
 
-def test_the_system_prompt_fills_session_placeholders(
+def test_the_system_prompt_states_every_authoritative_value(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    runtime = _knowop_runtime()
+    fake = _install_knowop(monkeypatch)
+    runtime = _knowop_runtime(profile="p", host="h")
     assert isinstance(runtime.knowop, KnowOpRuntime.Config)
     runtime.knowop.session_environment["RUN"] = "x"
-    campaign = _campaign()
+    url = "https://trackinizer.example"
+    target = TrackinizerTarget.Config()
+    target.name = "t"
+    target.url = url
+    target.graph = "g"
+    runtime.targets["t"] = target
+    runtime.values.update(
+        {
+            "knowop": "/opt/ko",
+            "knowop_placement": "current",
+            "result_path": "/r.json",
+            "time_limit": "120",
+        },
+    )
+    campaign = _manifest(tmp_path, {"a": {"acquisition": "fetch.md"}})
     campaign.prompt = tmp_path / "p.md"
-    campaign.prompt.write_text("run {{RUN}} then {{OTHER}}", encoding="utf-8")
+    campaign.prompt.write_text("P {{RUN}} {{OTHER}}", encoding="utf-8")
+    manifest = tmp_path / "inputs.json"
+    evaluation = _evaluation(
+        tmp_path,
+        runtime=runtime,
+        campaign=campaign,
+        target_name="t",
+    )
 
-    prompt = _prompt(tmp_path, monkeypatch, runtime=runtime, campaign=campaign)
+    _executor().execute(evaluation, run_id="r")
 
-    assert prompt.startswith("run x then {{OTHER}}")
+    spec = fake.specs[0]
+    assert (spec.knowop, spec.profile, spec.host) == (Path("/opt/ko"), "p", "")
+    trax = f"env TRACKINIZER_URL={url} trax"
+    assert spec.system_prompt == (
+        "P x {{OTHER}}"
+        "\n\nResolved native execution target for this run (authoritative):\n"
+        "- KnowOp executable: /opt/ko\n"
+        "- KnowOp profile: p\n"
+        "- KnowOp host: <unspecified>\n"
+        "- Campaign result JSON: /r.json\n"
+        "- Parent session limit: 120 seconds\n"
+        "- Reserve at least 120 seconds for result drain\n"
+        "- Child-work deadline: stop submitting work by 0 seconds\n"
+        "Resolved native target context (authoritative):\n"
+        f"- Trackinizer URL: {url}\n"
+        f"- Trax executable: {trax}\n"
+        "- graph target: g\n"
+        "Authoritative session environment (use these exact values):\n"
+        "- RUN=x\n"
+        "- TRACKINIZER_GRAPH=g\n"
+        f"- TRACKINIZER_URL={url}\n"
+        "When invoking native tools, use the authoritative values above; do "
+        "not use saved defaults or another campaign.\n"
+        "When invoking the target's native tools, use the exact command "
+        f"provided above: {trax}. Do not use a saved default "
+        "or an unqualified executable.\n"
+        "For native inputs, follow the input contract below exactly. Do not "
+        "retype revisions from memory or invent a second acquisition recipe; "
+        "record any acquisition failure before retrying.\n\n"
+        "Authoritative campaign input contract:\n"
+        f"# {manifest}\n{manifest.read_text(encoding='utf-8')}\n\n"
+        f"# {tmp_path / 'fetch.md'}\nfetch it\n"
+    )
 
 
 def _manifest(tmp_path: Path, inputs: object) -> Campaign.Config:
@@ -637,6 +830,44 @@ def test_the_system_prompt_carries_the_input_contract(
     assert f"# {tmp_path / 'inputs.json'}\n" in prompt
     assert f"# {tmp_path / 'fetch.md'}\nfetch it" in prompt
     assert f"# {tmp_path / 'absent.md'}" not in prompt
+
+
+@pytest.mark.parametrize("document", ["{}", '{"inputs": 5}'])
+def test_a_manifest_without_usable_inputs_is_the_whole_contract(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    document: str,
+) -> None:
+    manifest = tmp_path / "inputs.json"
+    manifest.write_text(document, encoding="utf-8")
+    campaign = _campaign()
+    campaign.input_manifest = manifest
+
+    prompt = _prompt(tmp_path, monkeypatch, campaign=campaign)
+
+    assert prompt.endswith(
+        f"Authoritative campaign input contract:\n# {manifest}\n{document}\n",
+    )
+
+
+def test_an_unreadable_input_file_is_skipped(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    campaign = _manifest(
+        tmp_path,
+        [{"acquisition": "locked.md"}, {"acquisition": "fetch.md"}],
+    )
+    locked = tmp_path / "locked.md"
+    locked.write_text("locked\n", encoding="utf-8")
+    locked.chmod(0)
+    if os.access(locked, os.R_OK):
+        pytest.skip("running as a user who can read any file")
+
+    prompt = _prompt(tmp_path, monkeypatch, campaign=campaign)
+
+    assert f"# {locked}" not in prompt
+    assert prompt.endswith(f"\n\n# {tmp_path / 'fetch.md'}\nfetch it\n")
 
 
 def test_an_unreadable_input_contract_is_left_out(

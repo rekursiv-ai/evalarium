@@ -40,15 +40,17 @@ class _Native:
     calls: list[tuple[list[str], dict[str, str] | None]] = field(
         default_factory=list[tuple[list[str], dict[str, str] | None]],
     )
+    options: list[dict[str, object]] = field(default_factory=list[dict[str, object]])
 
     def __call__(
         self,
         command: list[str],
         *,
         env: dict[str, str] | None = None,
-        **_: object,
+        **options: object,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append((command, env))
+        self.options.append(options)
         stdout = next(
             (text for word, text in self.stdout.items() if word in command),
             '{"ready": true}\n',
@@ -69,14 +71,42 @@ def native(monkeypatch: pytest.MonkeyPatch) -> _Native:
 
 
 @dataclass(slots=True, kw_only=True)
+class _Server:
+    """A scripted ``subprocess.Popen`` for a server that starts and stops."""
+
+    launches: list[tuple[list[str], dict[str, str]]] = field(
+        default_factory=list[tuple[list[str], dict[str, str]]],
+    )
+    terminated: bool = False
+
+    def __call__(self, argv: list[str], *, env: dict[str, str], **_: object) -> Self:
+        self.launches.append((argv, env))
+        return self
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+    def wait(self, timeout: float) -> int:
+        del timeout
+        return 0
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> _Server:
+    popen = _Server()
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    return popen
+
+
+@dataclass(slots=True, kw_only=True)
 class _Probe:
     up: bool = True
     down_once: bool = False
-    urls: list[str] = field(default_factory=list[str])
+    calls: list[tuple[str, float]] = field(default_factory=list[tuple[str, float]])
 
     def __call__(self, url: str, timeout: float) -> dict[str, PlainTree]:
-        self.urls.append(url)
-        if not self.up or (self.down_once and len(self.urls) == 1):
+        self.calls.append((url, timeout))
+        if not self.up or (self.down_once and len(self.calls) == 1):
             raise RuntimeError(f"down: {url}")
         return {"version": "v", "timeout": timeout}
 
@@ -113,6 +143,7 @@ def test_initialize_runs_the_native_command_and_records_it(
     assert native.calls == [
         (["trackinizer", "environment", "init", "--engine", "pglite"], {"KEEP": "yes"}),
     ]
+    assert native.options == [{"check": False, "capture_output": True, "text": True}]
     assert (
         json_loads(
             (tmp_path / "trackinizer-environment-init.json").read_text(),
@@ -128,10 +159,17 @@ def test_inspecting_the_environment_records_its_status(
 ) -> None:
     native.stdout = {"status": '{"ready": false}'}
 
-    status = inspect_trackinizer_environment(("trackinizer",), evidence_dir=tmp_path)
+    status = inspect_trackinizer_environment(
+        ("trackinizer",),
+        evidence_dir=tmp_path,
+        environment={"KEEP": "yes"},
+    )
 
     assert status == {"ready": False}
-    assert native.calls[0] == (["trackinizer", "environment", "status"], None)
+    assert native.calls[0] == (
+        ["trackinizer", "environment", "status"],
+        {"KEEP": "yes"},
+    )
     assert (
         json_loads(
             (tmp_path / "trackinizer-environment-status.json").read_text(),
@@ -146,10 +184,18 @@ def test_restore_runs_the_native_restore(tmp_path: Path, native: _Native) -> Non
     export.write_text("export\n")
     native.stdout = {"restore": '{"rows": 1}'}
 
-    report = restore_trackinizer_export(("trackinizer",), export, evidence_dir=tmp_path)
+    report = restore_trackinizer_export(
+        ("trackinizer",),
+        export,
+        evidence_dir=tmp_path,
+        environment={"KEEP": "yes"},
+    )
 
     assert report == {"rows": 1}
-    assert native.calls[0][0] == ["trackinizer", "restore", str(export.resolve())]
+    assert native.calls[0] == (
+        ["trackinizer", "restore", str(export.resolve())],
+        {"KEEP": "yes"},
+    )
     assert (
         json_loads(
             (tmp_path / "trackinizer-restore.json").read_text(),
@@ -160,8 +206,9 @@ def test_restore_runs_the_native_restore(tmp_path: Path, native: _Native) -> Non
 
 
 def test_a_missing_export_is_not_restored(tmp_path: Path, native: _Native) -> None:
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError) as caught:
         restore_trackinizer_export(("t",), tmp_path / "absent", evidence_dir=tmp_path)
+    assert caught.value.args == ((tmp_path / "absent").resolve(),)
     assert native.calls == []
 
 
@@ -199,16 +246,18 @@ def test_a_native_command_must_be_named(tmp_path: Path) -> None:
 def test_the_graph_export_goes_through_trax(tmp_path: Path, native: _Native) -> None:
     native.stdout = {"export": "rows\n"}
     target = _target(trax_command=("trax",))
+    destination = tmp_path / "run" / "out" / "g.jsonl"
 
-    result = export_trackinizer_graph(
-        target,
-        tmp_path / "out" / "g.jsonl",
-        environment={"A": "1"},
-    )
+    result = export_trackinizer_graph(target, destination, environment={"A": "1"})
+    export_trackinizer_graph(target, destination.with_name("h.jsonl"))
 
-    assert result == {"final_export": str(tmp_path / "out" / "g.jsonl")}
-    assert (tmp_path / "out" / "g.jsonl").read_text() == "rows\n"
-    assert native.calls == [(["trax", "export"], {"A": "1"})]
+    assert result == {"final_export": str(destination)}
+    assert destination.read_text() == "rows\n"
+    assert destination.with_name("h.jsonl").read_text() == "rows\n"
+    assert native.calls == [
+        (["trax", "export"], {"A": "1"}),
+        (["trax", "export"], None),
+    ]
 
 
 def test_the_graph_export_needs_trax_and_success(
@@ -248,8 +297,9 @@ def test_the_server_probe_reads_the_version_route(
 
     monkeypatch.setattr(trackinizer, "urlopen", urlopen)
 
-    assert probe_trackinizer_server("http://h:1/", 2.0) == {"version": "1"}
-    assert seen == [("http://h:1/api/version", 2.0)]
+    assert probe_trackinizer_server("http://h/TRAX/") == {"version": "1"}
+    assert probe_trackinizer_server("http://h:1", 2.0) == {"version": "1"}
+    assert seen == [("http://h/TRAX/api/version", 5.0), ("http://h:1/api/version", 2.0)]
 
 
 @pytest.mark.parametrize("body", [b"[]", b"nope"])
@@ -295,8 +345,13 @@ def _head(root: Path) -> str:
     return git_output(root, "rev-parse", "HEAD").decode().strip()
 
 
-def test_a_pinned_checkout_validates(executable: Path, checkout: Path) -> None:
+def test_a_pinned_checkout_validates(
+    tmp_path: Path,
+    executable: Path,
+    checkout: Path,
+) -> None:
     validate_trackinizer_target(_target(executable))
+    validate_trackinizer_target(_target(executable, repository=tmp_path / "absent"))
     validate_trackinizer_target(
         _target(executable, repository=checkout, revision=_head(checkout)),
     )
@@ -390,6 +445,7 @@ def test_a_live_target_is_inspected_through_its_server(
         "--limit",
         "2",
     ]
+    assert native.options == [{"check": True, "capture_output": True, "text": True}]
     assert env is not None
     assert "PYTHONPATH" not in env
     assert env["KEEP"] == "1"
@@ -401,6 +457,20 @@ def test_a_live_target_is_inspected_through_its_server(
         )
         == identity
     )
+
+
+def test_a_readiness_probe_without_a_minimum_asks_for_one_row(
+    tmp_path: Path,
+    executable: Path,
+    native: _Native,
+) -> None:
+    native.stdout = {"issue": ""}
+    target = _target(executable, url="http://h:1", readiness_kind="Issue")
+
+    identity = inspect_trackinizer_target(target, evidence_dir=tmp_path, probe=_Probe())
+
+    assert identity["readiness_probe"] == {"kind": "Issue", "rows": 0}
+    assert native.calls[0][0][-2:] == ["--limit", "1"]
 
 
 def test_too_few_readiness_rows_fail(
@@ -427,10 +497,15 @@ def test_an_offline_target_is_inspected_through_its_command(
 ) -> None:
     target = _target(executable, database_args=("--engine", "pglite"))
 
-    identity = inspect_trackinizer_target(target, evidence_dir=tmp_path)
+    identity = inspect_trackinizer_target(
+        target,
+        evidence_dir=tmp_path,
+        environment={"KEEP": "1"},
+    )
 
     assert identity["environment"] == {"ready": True}
     assert native.calls[0][0][-3:] == ["status", "--engine", "pglite"]
+    assert native.calls[0][1] == {"KEEP": "1"}
     native.stdout = {"status": '{"ready": false}'}
     with pytest.raises(RuntimeError, match="not initialized"):
         inspect_trackinizer_target(target, evidence_dir=tmp_path)
@@ -494,20 +569,27 @@ def test_the_adapter_exposes_its_target(tmp_path: Path) -> None:
     assert adapter.secret_execution_environment() == {"TRACKINIZER_TOKEN": "tok"}
 
 
-def test_preflight_checks_capabilities_and_the_server(executable: Path) -> None:
+def test_preflight_checks_capabilities_and_the_server(
+    tmp_path: Path,
+    executable: Path,
+) -> None:
     target = _target(
         executable,
         url="http://h:1",
         capabilities=_CAPABILITIES,
         database_args=("--engine", "pglite"),
     )
+    probe = _Probe()
 
-    evidence = _adapter(target, _Probe()).preflight(evidence_dir=None)
+    evidence = _adapter(target, probe).preflight(evidence_dir=None)
+    restoring = _adapter(target, probe, initial_export=tmp_path / "e").preflight()
 
     assert evidence == {
-        "target_identity": [["--engine", "pglite"], None, "http://h:1", None, None],
+        "target_identity": [["--engine", "pglite"], "", "http://h:1", "", ""],
         "server": {"version": "v", "timeout": 5.0},
     }
+    assert restoring == evidence
+    assert probe.calls == [("http://h:1", 5.0), ("http://h:1", 5.0)]
 
 
 def test_preflight_defers_a_server_the_adapter_starts(executable: Path) -> None:
@@ -535,9 +617,9 @@ def test_preflight_needs_restore_for_an_initial_export(
     target = _target(executable, capabilities=_CAPABILITIES[:1])
 
     assert _adapter(target, _Probe()).preflight() == {
-        "target_identity": [[], None, None, None, None],
+        "target_identity": [[], "", "", "", ""],
     }
-    with pytest.raises(RuntimeError, match="logical_restore"):
+    with pytest.raises(RuntimeError, match=r"^Trackinizer .*logical_restore"):
         _adapter(target, _Probe(), initial_export=tmp_path / "e").preflight()
 
 
@@ -567,17 +649,38 @@ def test_the_adapter_runs_every_phase(
     datadir = str((evidence / "trackinizer-data").resolve())
     assert native.calls[0][0][-2:] == ["--datadir", datadir]
     assert native.calls[1][0][-2:] == ["--datadir", datadir]
-    assert native.calls[0][1] == {"PATH": "/bin"}
-    assert artifacts["final_export"] == str(evidence / "final-graph.jsonl")
-    assert sorted(artifacts) == [
-        "final-graph.jsonl",
-        "final_export",
-        "trackinizer-environment-init.json",
-        "trackinizer-environment-status.json",
-        "trackinizer-restore.json",
-        "trackinizer-target.json",
-    ]
+    assert native.calls[3][0] == ["trax", "export"]
+    assert [env for _, env in native.calls] == [{"PATH": "/bin"}] * 4
+    assert artifacts == {
+        "final_export": str(evidence / "final-graph.jsonl"),
+        **{
+            name: str(evidence / name)
+            for name in (
+                "final-graph.jsonl",
+                "trackinizer-environment-init.json",
+                "trackinizer-environment-status.json",
+                "trackinizer-restore.json",
+                "trackinizer-target.json",
+            )
+        },
+    }
     assert adapter.collect_artifacts(evidence_dir=None) == {}
+
+
+def test_the_adapter_inspects_a_live_target_with_its_probe(
+    tmp_path: Path,
+    executable: Path,
+) -> None:
+    probe = _Probe()
+    adapter = _adapter(_target(executable, url="http://h:1"), probe)
+
+    identity = adapter.inspect(evidence_dir=tmp_path)
+
+    assert identity["environment"] == {
+        "ready": True,
+        "server": {"version": "v", "timeout": 5.0},
+    }
+    assert probe.calls == [("http://h:1", 5.0)]
 
 
 def test_prepare_starts_the_server_without_an_initial_export(
@@ -589,24 +692,35 @@ def test_prepare_starts_the_server_without_an_initial_export(
 
     adapter.prepare(evidence_dir=tmp_path)
 
-    assert probe.urls == ["http://h:1"]
+    assert probe.calls == [("http://h:1", 5.0)]
     assert native.calls[0][0][1:3] == ["environment", "init"]
+
+
+_SERVER_FLAGS = [
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "1",
+    "--no-auth",
+    "--log-level",
+    "INFO",
+]
 
 
 def test_a_started_server_is_stopped_when_collecting(
     tmp_path: Path,
     native: _Native,
+    server: _Server,
 ) -> None:
-    server = tmp_path / "server"
-    server.write_text("#!/bin/sh\nexec sleep 30\n")
-    server.chmod(0o755)
-    target = _target(server, url="http://127.0.0.1:1", start_server=True)
+    target = _target(url="http://127.0.0.1:1", start_server=True)
     adapter = _adapter(target, _Probe(down_once=True))
 
     adapter.prepare(evidence_dir=tmp_path)
     artifacts = adapter.collect_artifacts(evidence_dir=tmp_path)
 
     assert artifacts["server_stopped"] is True
+    assert server.terminated
+    assert server.launches == [(["trackinizer", *_SERVER_FLAGS], {"PATH": "/bin"})]
     assert native.calls[0][0][1:3] == ["environment", "init"]
 
 
@@ -642,22 +756,31 @@ def test_phases_need_their_inputs(
         getattr(adapter, phase)(evidence_dir=None)
 
 
-def test_a_restore_without_prepare_uses_the_target_database(
+def test_a_restore_without_prepare_serves_the_target_database(
     tmp_path: Path,
     native: _Native,
+    server: _Server,
 ) -> None:
     export = tmp_path / "e.jsonl"
     export.write_text("x")
     native.stdout = {"restore": '{"restored": true}'}
-    adapter = _adapter(
-        _target(database_args=("--engine", "pglite")),
-        _Probe(),
-        initial_export=export,
+    target = _target(
+        url="http://127.0.0.1:1",
+        start_server=True,
+        database_args=("--engine", "pglite"),
     )
+    adapter = _adapter(target, _Probe(down_once=True), initial_export=export)
 
     adapter.restore(evidence_dir=tmp_path)
 
     assert native.calls[0][0][-2:] == ["--engine", "pglite"]
+    assert server.launches[0][0] == [
+        "trackinizer",
+        "--engine",
+        "pglite",
+        *_SERVER_FLAGS,
+    ]
+    assert (tmp_path / "trackinizer-server.log").is_file()
 
 
 if __name__ == "__main__":

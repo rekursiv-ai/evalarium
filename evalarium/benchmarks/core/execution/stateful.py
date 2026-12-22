@@ -178,17 +178,27 @@ def _forbidden_key(
 ) -> tuple[str, str] | None:
     """Return the first forbidden key under ``value`` and its path, if any."""
     if isinstance(value, Mapping):
-        for key, child in value.items():
-            if key in forbidden:
-                return key, f"{path}.{key}"
-            if (leak := _forbidden_key(child, forbidden, f"{path}.{key}")) is not None:
-                return leak
-    elif isinstance(value, Sequence) and not isinstance(value, str):
+        return _forbidden_mapping_key(value, forbidden, path)
+    if isinstance(value, Sequence) and not isinstance(value, str):
         for index, item in enumerate(value):
             if (
                 leak := _forbidden_key(item, forbidden, f"{path}[{index}]")
             ) is not None:
                 return leak
+    return None
+
+
+def _forbidden_mapping_key(
+    mapping: Mapping[str, PlainTree],
+    forbidden: set[str],
+    path: str,
+) -> tuple[str, str] | None:
+    """Return the first forbidden key in or under ``mapping`` and its path, if any."""
+    for key, child in mapping.items():
+        if key in forbidden:
+            return key, f"{path}.{key}"
+        if (leak := _forbidden_key(child, forbidden, f"{path}.{key}")) is not None:
+            return leak
     return None
 
 

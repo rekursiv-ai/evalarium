@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from functools import partial
 from typing import TYPE_CHECKING, TypedDict
 
 import hashlib
 import subprocess
+
+from evalarium.benchmarks.core.acquisition.cache import sha256
 
 
 if TYPE_CHECKING:
@@ -47,7 +48,7 @@ def git_state(path: Path) -> GitState | None:
 
     Returns:
       state: Its commit, status lines, and a digest over the name and content
-        of every tracked or untracked, unignored file; ``None`` outside a Git
+        digest of every tracked or untracked, unignored file; ``None`` outside a Git
         checkout.
 
     """
@@ -71,14 +72,10 @@ def git_state(path: Path) -> GitState | None:
         digest = hashlib.sha256()
         file_count = 0
         for name in sorted(item for item in names if item):
-            candidate = root / name.decode("utf-8", errors="surrogateescape")
+            candidate = root / name.decode(errors="surrogateescape")
             if not candidate.is_file():
                 continue
-            digest.update(name + b"\0")
-            with candidate.open("rb") as stream:
-                for chunk in iter(partial(stream.read, 1 << 20), b""):
-                    digest.update(chunk)
-            digest.update(b"\0")
+            digest.update(name + b"\0" + sha256(candidate).encode() + b"\0")
             file_count += 1
     except (OSError, UnicodeError, subprocess.CalledProcessError):
         return None

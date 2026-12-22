@@ -14,7 +14,6 @@ from evalarium.benchmarks.core.definitions.benchmark import (
 )
 from evalarium.benchmarks.core.execution.contracts import (
     BenchmarkExecutionResult,
-    BenchmarkExecutor,
     CaseEvaluationResult,
 )
 from evalarium.benchmarks.core.execution.runner import run_benchmark
@@ -55,6 +54,7 @@ class CaseExecutor:
         default_factory=list[tuple[str, Mapping[str, object], Mapping[str, object]]],
     )
     fail_on: str = ""
+    panels: list[str] = field(default_factory=list[str])
 
     def execute(
         self,
@@ -64,7 +64,7 @@ class CaseExecutor:
         candidate: Mapping[str, object],
         runtime: Mapping[str, object],
     ) -> BenchmarkExecutionResult:
-        del panel
+        self.panels.append(panel.identity)
         if case.case_id == self.fail_on:
             raise RuntimeError("boom")
         self.seen.append((case.case_id, candidate, runtime))
@@ -74,6 +74,7 @@ class CaseExecutor:
 @dataclass(slots=True, kw_only=True)
 class CaseEvaluator:
     panel: str = "cat/panel"
+    panels: list[str] = field(default_factory=list[str])
 
     def evaluate(
         self,
@@ -82,7 +83,7 @@ class CaseEvaluator:
         case: BenchmarkCase,
         execution: BenchmarkExecutionResult,
     ) -> CaseEvaluationResult:
-        del panel
+        self.panels.append(panel.identity)
         return _scored(case, panel=self.panel, value=execution.output)
 
 
@@ -104,6 +105,7 @@ class BatchExecutor:
             tuple[list[str], Mapping[str, object], Mapping[str, object]]
         ],
     )
+    panels: list[str] = field(default_factory=list[str])
 
     def execute_panel(
         self,
@@ -113,7 +115,7 @@ class BatchExecutor:
         candidate: Mapping[str, object],
         runtime: Mapping[str, object],
     ) -> BenchmarkExecutionResult:
-        del panel
+        self.panels.append(panel.identity)
         self.seen.append(([case.case_id for case in cases], candidate, runtime))
         return BenchmarkExecutionResult(
             status=self.status,
@@ -125,6 +127,7 @@ class BatchExecutor:
 class BatchEvaluator:
     keep: tuple[str, ...] = ("a", "b")
     repeat: bool = False
+    panels: list[str] = field(default_factory=list[str])
 
     def evaluate_panel(
         self,
@@ -133,7 +136,7 @@ class BatchEvaluator:
         cases: tuple[BenchmarkCase, ...],
         execution: BenchmarkExecutionResult,
     ) -> Iterable[CaseEvaluationResult]:
-        del panel
+        self.panels.append(panel.identity)
         scored = [
             _scored(case, panel="cat/panel", value=execution.output)
             for case in cases
@@ -153,11 +156,12 @@ def _reasons(results: Iterable[CaseEvaluationResult]) -> list[str | None]:
 
 def test_case_adapters_score_every_case() -> None:
     executor = CaseExecutor()
+    evaluator = CaseEvaluator()
 
     run = run_benchmark(
         _DEFINITION,
         executors={"cat/panel": executor},
-        evaluators={"panel": CaseEvaluator()},
+        evaluators={"panel": evaluator},
         candidate={"arm": "x"},
         runtime={"mode": "test"},
     )
@@ -170,6 +174,7 @@ def test_case_adapters_score_every_case() -> None:
         ("a", {"arm": "x"}, {"mode": "test"}),
         ("b", {"arm": "x"}, {"mode": "test"}),
     ]
+    assert executor.panels == evaluator.panels == ["cat/panel", "cat/panel"]
     assert run.definition is _DEFINITION
     assert run.report.complete
     assert run.report.expected_cases == 2
@@ -182,7 +187,10 @@ def test_case_results_take_the_qualified_panel_identity() -> None:
         evaluators={"panel": CaseEvaluator(panel="panel")},
     )
 
-    assert {result.panel for result in run.results} == {"cat/panel"}
+    assert [(result.panel, result.status) for result in run.results] == [
+        ("cat/panel", "complete"),
+    ] * 2
+    assert run.results[0].metrics == {"value": "A"}
     assert run.results[0].provenance == {"panel_provenance_refs": ("ref",)}
 
 
@@ -234,7 +242,7 @@ def test_an_adapter_failure_fails_only_its_case() -> None:
 def test_adapters_must_return_results() -> None:
     wrong_executor = run_benchmark(
         _DEFINITION,
-        executors={"panel": cast("BenchmarkExecutor", WrongExecutor())},
+        executors={"panel": cast("CaseExecutor", WrongExecutor())},
         evaluators={"panel": CaseEvaluator()},
     )
     wrong_evaluator = run_benchmark(
@@ -253,17 +261,19 @@ def test_adapters_must_return_results() -> None:
 
 def test_batch_adapters_score_the_panel_at_once() -> None:
     executor = BatchExecutor()
+    evaluator = BatchEvaluator()
 
     run = run_benchmark(
         _DEFINITION,
         executors={"panel": executor},
-        evaluators={"panel": BatchEvaluator()},
+        evaluators={"panel": evaluator},
         candidate={"arm": "b"},
         runtime={"mode": "test"},
     )
 
     assert [result.metrics for result in run.results] == [{"value": "['a', 'b']"}] * 2
     assert executor.seen == [(["a", "b"], {"arm": "b"}, {"mode": "test"})]
+    assert executor.panels == evaluator.panels == ["cat/panel"]
     assert run.report.complete
 
 
@@ -320,18 +330,20 @@ def test_selected_panels_and_provided_cases_are_run() -> None:
             panel: PanelDefinition,
             runtime: Mapping[str, object],
         ) -> Iterable[BenchmarkCase]:
-            del runtime
-            return (BenchmarkCase(case_id="z", panel=panel.identity),)
+            return (BenchmarkCase(case_id=str(runtime["case"]), panel=panel.identity),)
 
     run = run_benchmark(
         replace(_DEFINITION, panels=(_PANEL, other)),
         executors={"other": CaseExecutor()},
-        evaluators={"other": CaseEvaluator()},
+        evaluators={"cat/other": CaseEvaluator(panel="cat/other")},
+        runtime={"case": "z"},
         panels=(other,),
         case_providers={"cat/other": Provider()},
     )
 
-    assert [result.case_id for result in run.results] == ["z"]
+    assert [(result.case_id, result.status) for result in run.results] == [
+        ("z", "complete"),
+    ]
     assert run.report.expected_cases == 1
 
 

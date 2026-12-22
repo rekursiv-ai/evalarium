@@ -98,7 +98,9 @@ class PriMLNativeExecutor:
 
         """
         if eval_run.campaign is None:
+            # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
             raise ValueError("PriML execution requires an eval campaign")
+            # pragma: no mutate end
         resolved_plan = plan or eval_run.prepare_plan(run_id=run_id)
         output_dir = resolved_plan.output_dir
         raw_source = self.priml_source or eval_run.runtime.values.get("priml_source")
@@ -159,7 +161,7 @@ class KnowOpNativeExecutor:
         connection_check: bool | None = None
         """Verify approved KnowOp host connectivity (None = inherit from KnowOpRuntime)."""
 
-        initial_prompt: str | None = None
+        initial_prompt: str = ""
         """Optional first user task delivered through KnowOp's session relay."""
 
         sagent_args: tuple[str, ...] = ()
@@ -204,7 +206,9 @@ class KnowOpNativeExecutor:
             return ExecutionResult(
                 status="dry_run",
                 diagnostics={
-                    "note": "KnowOp submission disabled; set executor.dry_run=false to execute native work.",
+                    "note": (
+                        "KnowOp submission disabled; set executor.dry_run=false to execute native work."  # pragma: no mutate[diagnostic-text] -- The note is for people.
+                    ),
                     "treatment": eval_run.treatment.name,
                 },
                 run_id=run_id,
@@ -213,9 +217,10 @@ class KnowOpNativeExecutor:
         knowop_cfg = eval_run.runtime.knowop.config
         values = eval_run.runtime.values
         knowop_exec = self.knowop or Path(values.get("knowop", "knowop"))
-        profile = knowop_cfg.profile or values.get("knowop_profile")
-        host = knowop_cfg.host or values.get("knowop_host")
-        remote_cwd = knowop_cfg.remote_cwd or values.get("knowop_remote_cwd")
+        profile = knowop_cfg.profile or values.get("knowop_profile") or ""
+        host = knowop_cfg.host or values.get("knowop_host") or ""
+        remote_cwd = knowop_cfg.remote_cwd or values.get("knowop_remote_cwd") or ""
+        result_path = values.get("result_path") or ""
         check_connection = (
             knowop_cfg.connection_check
             if self.connection_check is None
@@ -229,20 +234,15 @@ class KnowOpNativeExecutor:
             if target.graph:
                 session_environment.setdefault("TRACKINIZER_GRAPH", target.graph)
 
+        placement = {
+            "knowop_host": host,
+            "knowop_remote_cwd": remote_cwd,
+            "knowop_network_scope": knowop_cfg.network_scope,
+            "knowop_filesystem_scope": knowop_cfg.filesystem_scope,
+        }
         preflight_values = {
             **values,
-            **({"knowop_host": host} if host else {}),
-            **({"knowop_remote_cwd": remote_cwd} if remote_cwd else {}),
-            **(
-                {"knowop_network_scope": knowop_cfg.network_scope}
-                if knowop_cfg.network_scope
-                else {}
-            ),
-            **(
-                {"knowop_filesystem_scope": knowop_cfg.filesystem_scope}
-                if knowop_cfg.filesystem_scope
-                else {}
-            ),
+            **{name: value for name, value in placement.items() if value},
         }
         remote = validate_knowop_topology(
             values=preflight_values,
@@ -295,8 +295,8 @@ class KnowOpNativeExecutor:
                 resolved_plan,
                 knowop_executable=knowop_exec,
                 knowop_profile=profile,
-                knowop_host=host if remote else None,
-                result_path=values.get("result_path"),
+                knowop_host=host if remote else "",
+                result_path=result_path,
                 native_time_limit=native_time_limit,
                 target_values=target_values,
                 session_environment=session_environment,
@@ -304,18 +304,19 @@ class KnowOpNativeExecutor:
             )
 
             sagent_args = eval_run.sagent.as_cli_args() + self.sagent_args
-            trax_path = Path(values["trax"]) if values.get("trax") else None
+            trax = values.get("trax") or ""
+            launcher_cwd = values.get("launcher_cwd") or ""
+            local_cwd = "" if remote else values.get("cwd") or ""
             cwd = self.cwd or (
-                Path(values["launcher_cwd"])
-                if values.get("launcher_cwd")
-                else (Path(values["cwd"]) if not remote and values.get("cwd") else None)
+                Path(launcher_cwd)
+                if launcher_cwd
+                else (Path(local_cwd) if local_cwd else None)
             )
-            resolved_remote_cwd = remote_cwd or (
-                values["cwd"] if not remote and values.get("cwd") else None
-            )
+            resolved_remote_cwd = remote_cwd or local_cwd
+            submit_only = values.get("submit_only")
             wait = not self.submit_only and (
-                values.get("submit_only", "").strip().lower()
-                not in {"1", "true", "yes"}
+                submit_only is None
+                or submit_only.strip().lower() not in {"1", "true", "yes"}
             )
 
             result = run_knowop(
@@ -324,7 +325,7 @@ class KnowOpNativeExecutor:
                     sagent_args=sagent_args,
                     cwd=cwd,
                     profile=profile,
-                    host=host if remote else None,
+                    host=host if remote else "",
                     check_connection=check_connection,
                     remote_cwd=resolved_remote_cwd,
                     environment=environment,
@@ -336,7 +337,7 @@ class KnowOpNativeExecutor:
                         f"{eval_run.campaign.name if eval_run.campaign is not None else eval_run.name}"
                         f"-{eval_run.treatment.name}-{run_id[:8]}"
                     ),
-                    trax=trax_path,
+                    trax=Path(trax) if trax else None,
                     time_limit=_time_limit(native_time_limit),
                     timeout_seconds=wait_timeout,
                     wait=wait,
@@ -368,8 +369,8 @@ class KnowOpNativeExecutor:
             artifacts["prompt_sources"] = list(resolved_plan.prompt_sources)
         if resolved_plan.skill_sources:
             artifacts["skill_sources"] = list(resolved_plan.skill_sources)
-        if values.get("result_path"):
-            artifacts["campaign_result"] = values["result_path"]
+        if result_path:
+            artifacts["campaign_result"] = result_path
 
         return ExecutionResult(
             status=("complete" if result.waited else "submitted"),
@@ -389,7 +390,7 @@ def _read_metrics(path: Path | None) -> dict[str, PlainTree]:
     if path is None:
         return {}
     try:
-        value = json_loads(path.read_text(encoding="utf-8"))
+        value = json_loads(path.read_bytes())
     except (OSError, ValueError):
         return {}
     return dict(value) if isinstance(value, dict) else {"native": value}
@@ -420,10 +421,10 @@ def _artifacts_to_dict(artifacts: NativeRunArtifacts) -> dict[str, str]:
     return {name: str(path) for name, path in entries.items() if path is not None}
 
 
-def _time_limit(seconds: float | None) -> str | None:
+def _time_limit(seconds: float | None) -> str:
     """Render a normalized budget duration for KnowOp's native CLI."""
     if seconds is None:
-        return None
+        return ""
     whole = int(seconds)
     if seconds != whole:
         raise ValueError("KnowOp time limits must be whole seconds")
@@ -440,10 +441,7 @@ def _declared_input_contract(campaign: Campaign | None) -> str:
     paths = [manifest]
     inputs: list[_Input] | dict[str, _Input]
     try:
-        inputs = json_loads(manifest.read_text(encoding="utf-8"), _InputManifest).get(
-            "inputs",
-            [],
-        )
+        inputs = json_loads(manifest.read_bytes(), _InputManifest).get("inputs", [])
     except (OSError, ValueError):
         inputs = []
     for entry in inputs.values() if isinstance(inputs, dict) else inputs:
@@ -454,7 +452,7 @@ def _declared_input_contract(campaign: Campaign | None) -> str:
     chunks: list[str] = []
     for path in dict.fromkeys(paths):
         try:
-            chunks.append(f"# {path}\n{path.read_text(encoding='utf-8').strip()}")
+            chunks.append(f"# {path}\n{path.read_bytes().decode().strip()}")
         except OSError:
             continue
     return "\n\n".join(chunks)
@@ -464,13 +462,13 @@ def _compose_knowop_system_prompt(
     plan: ExecutionPlan,
     *,
     knowop_executable: Path,
-    knowop_profile: str | None,
-    knowop_host: str | None,
-    result_path: str | None,
+    knowop_profile: str,
+    knowop_host: str,
+    result_path: str,
     native_time_limit: float | None,
     target_values: Mapping[str, str],
-    session_environment: Mapping[str, str] | None = None,
-    session_environment_mode: str = "prompt",
+    session_environment: Mapping[str, str],
+    session_environment_mode: str,
 ) -> str:
     """Assemble the authoritative system prompt passed to KnowOp."""
     if native_time_limit is not None:
@@ -502,10 +500,10 @@ def _compose_knowop_system_prompt(
         "When invoking the target's native tools, use the exact command "
         f"provided above: {trax_invocation}. Do not use a saved default "
         "or an unqualified executable.\n"
-        if trax_invocation
+        if trax_invocation is not None
         else ""
     )
-    input_contract = _declared_input_contract(plan.eval_run.campaign)
+    input_contract = _declared_input_contract(plan.campaign)
     base_prompt = plan.rendered_prompt
     for key, value in plan.session_env.items():
         base_prompt = base_prompt.replace(f"{{{{{key}}}}}", value)

@@ -74,11 +74,11 @@ class TrackinizerLifecycleAdapter:
         """
         return self.target.identity()
 
-    def endpoint_url(self) -> str | None:
+    def endpoint_url(self) -> str:
         """Expose the Trackinizer endpoint through the generic lifecycle.
 
         Returns:
-          url: The server's URL, if set.
+          url: The server's URL; empty when unset.
 
         """
         return self.target.endpoint_url()
@@ -158,7 +158,9 @@ class TrackinizerLifecycleAdapter:
 
         """
         if evidence_dir is None:
-            raise ValueError("Trackinizer preparation requires an evidence directory")
+            raise ValueError(
+                "Trackinizer preparation requires an evidence directory",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         self._active_database_args = self._deployment.database_args_for_run(
             evidence_dir,
         )
@@ -169,7 +171,9 @@ class TrackinizerLifecycleAdapter:
             environment=self._command_environment(),
         )
         if status.get("ready") is not True:
-            raise RuntimeError("Trackinizer environment did not initialize")
+            raise RuntimeError(
+                "Trackinizer environment did not initialize",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         # A PGlite restore opens the database natively. Do not start a second
         # server process against the same datadir before restore completes: the
         # server can retain an older in-process database view and make a
@@ -192,9 +196,13 @@ class TrackinizerLifecycleAdapter:
 
         """
         if self.initial_export is None:
-            raise ValueError("Trackinizer restoration requires an initial export")
+            raise ValueError(
+                "Trackinizer restoration requires an initial export",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         if evidence_dir is None:
-            raise ValueError("Trackinizer restoration requires an evidence directory")
+            raise ValueError(
+                "Trackinizer restoration requires an evidence directory",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         report = restore_trackinizer_export(
             self.target.command,
             self.initial_export,
@@ -219,7 +227,9 @@ class TrackinizerLifecycleAdapter:
 
         """
         if evidence_dir is None:
-            raise ValueError("Trackinizer inspection requires an evidence directory")
+            raise ValueError(
+                "Trackinizer inspection requires an evidence directory",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         return inspect_trackinizer_target(
             self.target,
             evidence_dir=evidence_dir,
@@ -314,14 +324,16 @@ def inspect_trackinizer_target(
             environment=environment,
         )
         if status.get("ready") is not True:
-            raise RuntimeError("Trackinizer target is not initialized")
+            raise RuntimeError(
+                "Trackinizer target is not initialized",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
     identity: Status = {
         "profile": target.profile,
         "url": target.url,
         "graph": target.graph,
         "environment": status,
     }
-    if target.readiness_kind is not None:
+    if target.readiness_kind:
         result = subprocess.run(  # noqa: S603 -- The argv is the pinned trax CLI's own.
             [
                 *(target.trax_command or target.command),
@@ -339,7 +351,7 @@ def inspect_trackinizer_target(
         rows = [line for line in result.stdout.splitlines() if line.strip()]
         if len(rows) < target.readiness_min_rows:
             raise RuntimeError(
-                "Trackinizer authenticated readiness probe found "
+                "Trackinizer authenticated readiness probe found "  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
                 f"{len(rows)} {target.readiness_kind} rows; expected at least "
                 f"{target.readiness_min_rows}",
             )
@@ -374,7 +386,7 @@ def probe_trackinizer_server(url: str, timeout: float = 5.0) -> Status:
             urlopen(endpoint, timeout=timeout),  # noqa: S310 -- The URL is the operator's configured target.
         ) as response:
             body = response.read()
-        return json_loads(body.decode("utf-8"), dict[str, PlainTree])
+        return json_loads(body, dict[str, PlainTree])
     except (OSError, ValueError) as error:
         raise RuntimeError(
             f"Trackinizer server is not reachable at {endpoint}: {error}",
@@ -417,7 +429,9 @@ def validate_trackinizer_target(target: TrackinizerTarget) -> None:
             f"Trackinizer revision mismatch: {head} != {target.revision}",
         )
     if dirty and not target.allow_dirty:
-        raise RuntimeError("Trackinizer repository has unapproved changes")
+        raise RuntimeError(
+            "Trackinizer repository has unapproved changes",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
 
 
 def initialize_trackinizer_environment(
@@ -541,7 +555,9 @@ def export_trackinizer_graph(
     """
     command = target.trax_command
     if not command:
-        raise ValueError("Trackinizer graph export requires a trax command")
+        raise ValueError(
+            "Trackinizer graph export requires a trax command",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     destination = destination.expanduser().resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
     result = _run([*command, "export"], environment=environment)
@@ -549,7 +565,7 @@ def export_trackinizer_graph(
         raise RuntimeError(
             f"Trackinizer export failed: {command!r}; stderr={result.stderr.strip()}",
         )
-    destination.write_text(result.stdout, encoding="utf-8")
+    destination.write_bytes(result.stdout.encode())
     return {"final_export": str(destination)}
 
 
@@ -575,7 +591,9 @@ def _run_json(
 ) -> Status:
     """Run a native command and read its JSON object response."""
     if not command:
-        raise ValueError("Trackinizer command must not be empty")
+        raise ValueError(
+            "Trackinizer command must not be empty",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     argv = [*command, *arguments]
     result = _run(argv, environment=environment)
     if result.returncode:

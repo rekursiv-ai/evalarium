@@ -41,10 +41,12 @@ class RunReceipt:
     provenance: Record = field(default_factory=dict[str, PlainTree])
 
     def __post_init__(self) -> None:
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         if not self.campaign_id.strip() or not self.run_id.strip():
             raise ValueError("receipt campaign_id and run_id must not be empty")
         if not self.status.strip():
             raise ValueError("receipt status must not be empty")
+        # pragma: no mutate end
 
     def as_dict(self) -> dict[str, PlainTree]:
         """Serialize this receipt to a JSON-safe dictionary.
@@ -111,7 +113,7 @@ def load_receipts(directory: Path) -> tuple[RunReceipt, ...]:
     receipts: list[RunReceipt] = []
     for path in sorted(directory.glob("*.json")):
         try:
-            payload = json_loads(path.read_text(encoding="utf-8"))
+            payload = json_loads(path.read_bytes())
         except (OSError, ValueError):
             continue
         if (
@@ -122,8 +124,12 @@ def load_receipts(directory: Path) -> tuple[RunReceipt, ...]:
         try:
             receipts.append(RunReceipt.from_dict(payload))
         except ReadError as error:
-            bad = ", ".join(".".join(map(str, part)) or "<root>" for part in error.bad)
-            warnings.warn(f"invalid receipt {path}: {bad}", UserWarning, stacklevel=2)
+            bad = ", ".join(  # pragma: no mutate[diagnostic-text] -- Prose.
+                ".".join(map(str, part))  # pragma: no mutate[diagnostic-text] -- Prose.
+                or "<root>"  # pragma: no mutate[diagnostic-text] -- Prose.
+                for part in error.bad
+            )
+            warnings.warn(f"invalid receipt {path}: {bad}", stacklevel=2)
     return tuple(receipts)
 
 

@@ -5,48 +5,13 @@ from __future__ import annotations
 from collections.abc import MutableMapping, MutableSequence
 from dataclasses import field
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
 
 from configgle import Fig, Makeable
 from treekle import PlainTree
 
 from evalarium.campaigns.core.config.campaign import PromptProfile
 from evalarium.campaigns.core.config.runtime import SagentSettings
-
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from evalarium.evals.core.config.evaluation import ExecutionPlan
-
-
-class SessionEnvBuilder(Protocol):
-    """Returns the session variables an integration adds for a run."""
-
-    def __call__(self, plan: ExecutionPlan, /) -> Mapping[str, str]:
-        """Return the variables to add.
-
-        Args:
-          plan: The run's plan.
-
-        Returns:
-          environment: Each variable's value, by name.
-
-        """
-        ...
-
-
-class PreflightCheck(Protocol):
-    """Checks an integration's invariants before a run."""
-
-    def __call__(self, plan: ExecutionPlan, /) -> None:
-        """Raise when the run must not start.
-
-        Args:
-          plan: The run's plan.
-
-        """
-        ...
+from evalarium.evals.core.config.plan import PreflightCheck, SessionEnvBuilder
 
 
 class IntegrationBinding:
@@ -188,10 +153,4 @@ class TreatmentSpec:
         return {factor.name: factor.value for factor in self.factors}
 
 
-__all__ = [
-    "IntegrationBinding",
-    "PreflightCheck",
-    "SessionEnvBuilder",
-    "TreatmentFactor",
-    "TreatmentSpec",
-]
+__all__ = ["IntegrationBinding", "TreatmentFactor", "TreatmentSpec"]

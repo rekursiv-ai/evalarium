@@ -9,7 +9,8 @@ runs each arm independently, and compares their receipts.
 
 | Module | What it owns |
 | --- | --- |
-| [`config/evaluation.py`](config/evaluation.py) | `Evaluation`, `ExecutionPlan`, `EvalComponent`, `EvaluationProtocolRunner`, `CampaignBenchmarkPipelineExecutor`, and default executor/collector protocols |
+| [`config/evaluation.py`](config/evaluation.py) | `Evaluation`, `EvalComponent`, `EvaluationProtocolRunner`, `CampaignBenchmarkPipelineExecutor`, and default executor/collector protocols |
+| [`config/plan.py`](config/plan.py) | `ExecutionPlan` (the per-run handoff to executors and integrations) and the `SessionEnvBuilder`/`PreflightCheck` hooks that read it |
 | [`config/treatments.py`](config/treatments.py) | `TreatmentSpec`, `TreatmentFactor`, and `IntegrationBinding` (what varies per arm) |
 | [`config/benchmark.py`](config/benchmark.py) | `BenchmarkRunExecutor` (runs a benchmark via `benchmarks.core.run_benchmark()` and writes a receipt + report) |
 | [`evidence.py`](evidence.py) | `CandidateManifest` (typed handoff from campaign output to benchmark input) |

@@ -49,7 +49,7 @@ class SourceSummary:
     kind: str
     name: str
     status: str
-    revision: str | None = None
+    revision: str = ""
     code_license: str | None = None
     data_license: str | None = None
 
@@ -193,7 +193,7 @@ def summarize_benchmark(
         panels.append(
             PanelSummary(
                 identity=panel.identity,
-                category=panel.category or "",
+                category=panel.category,
                 status=str(panel.metadata.get("status", "active")),
                 phase=str(panel.metadata.get("phase", "")),
                 cost_tier=str(panel.metadata.get("cost_tier", "--")),

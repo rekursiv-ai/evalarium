@@ -98,7 +98,7 @@ def validate_native_factory(
     if source is not None:
         cwd = source.expanduser().resolve()
         environment["PYTHONPATH"] = os.pathsep.join(
-            filter(None, (str(cwd), environment.get("PYTHONPATH", ""))),
+            filter(None, (str(cwd), environment.get("PYTHONPATH"))),
         )
     module, _, attribute = experiment.factory.name.partition(":")
     code = (

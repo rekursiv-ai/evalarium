@@ -87,8 +87,15 @@ class FakePanelEvaluator:
                 "score": 0.75,
                 **{
                     f"saw_{key}": 1.0
-                    for key in ("candidate_manifest", "change", "extra", "knob", "mode")
-                    if key in str(execution.output)
+                    for key in (
+                        "candidate_manifest",
+                        "change",
+                        "extra",
+                        "knob",
+                        "mode",
+                        "treatment_factors",
+                    )
+                    if repr(key) in str(execution.output)
                 },
             },
         )
@@ -271,7 +278,7 @@ def test_a_manifest_benchmark_runs_its_panels(tmp_path: Path) -> None:
 
     result = _executes(run).execute(run, run_id="r1")
 
-    assert result.status == "complete"
+    assert (result.status, result.run_id) == ("complete", "r1")
     assert result.metrics["example:example/panel.score"] == 0.75
     assert result.metrics["benchmark_complete"] == 1.0
     assert result.metrics["benchmark_count"] == 1.0
@@ -283,17 +290,19 @@ def test_a_manifest_benchmark_runs_its_panels(tmp_path: Path) -> None:
         "expected_cases": 2,
         "observed_cases": 2,
     }
-    for key in ("change", "extra", "knob", "mode"):
+    for key in ("change", "extra", "knob", "mode", "treatment_factors"):
         assert result.metrics[f"example:example/panel.saw_{key}"] == 1.0
 
 
-def test_candidate_context_reaches_the_panels(tmp_path: Path) -> None:
+def test_candidate_context_reaches_the_panels_under_the_given_plan(
+    tmp_path: Path,
+) -> None:
     run = _evaluation(
         tmp_path,
         _executor(),
         benchmark=_component(manifest=_benchmark(tmp_path)),
     )
-    plan = run.prepare_plan(run_id="r1")
+    plan = run.prepare_plan(run_id="planned")
 
     result = _executes(run).execute_with_candidate(
         run,
@@ -302,8 +311,21 @@ def test_candidate_context_reaches_the_panels(tmp_path: Path) -> None:
         candidate={"candidate_manifest": {}},
     )
 
-    assert result.status == "complete"
+    assert (result.status, result.run_id) == ("complete", "r1")
     assert result.metrics["example:example/panel.saw_candidate_manifest"] == 1.0
+    assert result.artifacts["benchmark_report"] == str(
+        plan.output_dir / "benchmark_example.json",
+    )
+
+
+def test_the_executor_manifest_overrides_the_component(tmp_path: Path) -> None:
+    config = _executor(manifest=_benchmark(tmp_path))
+    run = _evaluation(tmp_path, config, benchmark=_component())
+
+    result = _executes(run).execute(run, run_id="r1")
+
+    assert result.status == "complete"
+    assert _executes(run).config.manifest == tmp_path / "example.json"
 
 
 def test_named_benchmarks_all_run(tmp_path: Path) -> None:
@@ -375,9 +397,12 @@ def test_suites_and_panels_select_work(
 @pytest.mark.parametrize(
     ("fields", "reason"),
     [
-        ({"suite": "absent"}, "unknown benchmark suite: 'absent'"),
-        ({"suite": "none"}, "selection contains no panels"),
-        ({"component": "absent"}, "unknown eval benchmark component: 'absent'"),
+        ({"suite": "absent"}, "ValueError: unknown benchmark suite: 'absent'"),
+        ({"suite": "none"}, "ValueError: benchmark selection contains no panels"),
+        (
+            {"component": "absent"},
+            "ValueError: unknown eval benchmark component: 'absent'",
+        ),
         ({"candidate": {"fail": True}}, ""),
     ],
 )
@@ -394,8 +419,11 @@ def test_bad_selections_fail_the_run(
 
     result = _executes(run).execute(run, run_id="r1")
 
-    assert result.status == ("failed" if reason else "incomplete")
-    assert reason in (result.failure_reason or "")
+    assert (result.status, result.run_id) == (
+        "failed" if reason else "incomplete",
+        "r1",
+    )
+    assert (result.failure_reason or "").startswith(reason)
 
 
 def test_a_component_needs_benchmark_facts(tmp_path: Path) -> None:
@@ -488,6 +516,7 @@ def test_a_dry_run_runs_nothing(tmp_path: Path) -> None:
     result = _executes(run).execute(run, run_id="r1")
 
     assert (result.status, result.run_id) == ("dry_run", "r1")
+    assert list(result.diagnostics) == ["note"]
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from treekle import ABSENT, Absent, PlainTree, from_plain, json_loads
+from treekle import ABSENT, Absent, MutablePlainTree, PlainTree, from_plain, json_loads
 
 from evalarium.benchmarks.core.definitions.benchmark import (
     BenchmarkCase,
@@ -90,7 +90,7 @@ def read_manifest(path: Path) -> tuple[Path, Manifest]:
     if path.is_file():
         if path.suffix.lower() != ".json":
             raise ValueError(f"unsupported non-JSON manifest (PyYAML removed): {path}")
-        value = json_loads(path.read_text(encoding="utf-8"))
+        value = json_loads(path.read_bytes())
         if isinstance(value, dict) and path.name == "facts.json":
             benchmark = value.get("benchmark")
             if isinstance(benchmark, dict):
@@ -153,7 +153,6 @@ def load_benchmark(path: Path) -> BenchmarkDefinition:
         topic=spec.topic,
         aggregation=spec.aggregation,
         source_locks=spec.source_locks,
-        schema=spec.schema,
         version=spec.version,
         status=spec.status,
         runner=spec.runner,
@@ -543,7 +542,7 @@ def _lookup_in_facts(path: Path) -> Manifest | None:
         facts_path = parent / "facts.json"
         if not facts_path.is_file():
             continue
-        facts = json_loads(facts_path.read_text(encoding="utf-8"), dict[str, PlainTree])
+        facts = json_loads(facts_path.read_bytes(), dict[str, MutablePlainTree])
         return _facts_section(
             facts,
             relative=path.relative_to(parent).as_posix(),
@@ -553,7 +552,7 @@ def _lookup_in_facts(path: Path) -> Manifest | None:
 
 
 def _facts_section(
-    facts: Mapping[str, PlainTree],
+    facts: Mapping[str, MutablePlainTree],
     *,
     relative: str,
     path: Path,
@@ -602,7 +601,7 @@ def _facts_section(
     return None
 
 
-def _entry(mapping: Mapping[str, PlainTree] | None, key: str) -> Manifest | None:
+def _entry(mapping: Mapping[str, MutablePlainTree] | None, key: str) -> Manifest | None:
     value = None if mapping is None else mapping.get(key)
     return value if isinstance(value, dict) else None
 
@@ -644,7 +643,7 @@ class _BenchmarkSpec:
     source_lock: PlainTree | Absent = ABSENT
     source_manifest: PlainTree | Absent = ABSENT
     source_manifests: PlainTree | Absent = ABSENT
-    provenance_manifest: PlainTree | Absent = ABSENT
+    provenance_manifest: str | Absent = ABSENT
     generated_output: PlainTree | Absent = ABSENT
     smoke: PlainTree | Absent = ABSENT
 
@@ -661,7 +660,7 @@ class _PanelSpec:
     name: str
     objective: str
     schema: str | None = None
-    category: str | None = None
+    category: str = ""
     substrate: SubstrateReference | None = None
     substrates: tuple[SubstrateReference, ...] = ()
     cases: tuple[str | _CaseSpec, ...] = ()
@@ -694,7 +693,7 @@ class _CategoryManifestSpec:
     objective: str
     panels: tuple[str, ...] = ()
     provenance_refs: tuple[str, ...] = ()
-    provenance_manifest: str | None = None
+    provenance_manifest: str = ""
     metadata: dict[str, PlainTree] = field(default_factory=dict[str, PlainTree])
 
 

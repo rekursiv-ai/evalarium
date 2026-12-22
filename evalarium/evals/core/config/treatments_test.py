@@ -17,7 +17,7 @@ from evalarium.evals.core.config.treatments import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from evalarium.evals.core.config.evaluation import ExecutionPlan
+    from evalarium.evals.core.config.plan import ExecutionPlan
 
 
 def _environment(plan: ExecutionPlan) -> Mapping[str, str]:
