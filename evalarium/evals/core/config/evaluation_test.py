@@ -425,8 +425,10 @@ def test_a_run_records_its_full_provenance(tmp_path: Path) -> None:
     integration = IntegrationBinding.Config()
     integration.name = "i"
     integration.preflight_check = _checked
+    unchecked = IntegrationBinding.Config()
+    unchecked.name = "u"
     treatment = _treatment()
-    treatment.integrations.append(integration)
+    treatment.integrations.extend([unchecked, integration])
     treatment.prompt = _write(tmp_path / "p.md", "P")
     treatment.sagent = SagentSettings.Config()
     treatment.sagent.model_provider = "openai"
@@ -646,6 +648,26 @@ def test_arms_may_differ_only_where_they_declare() -> None:
         match=r"differ outside declared overrides: a vs b: lifecycle.derived",
     ):
         EvaluationProtocolRunner.validate_controls(derived)
+
+
+def test_a_refinalize_keeps_the_base_digest_and_the_applied_override() -> None:
+    config = _config(
+        treatments=[_treatment("a"), _treatment("b", "lifecycle.source=changed")],
+        selected_treatment="b",
+        treatment=TreatmentSpec.Config(),
+        lifecycle=Mirror.Config(),
+    )
+    base = config.copy_tree()
+
+    config.finalize()
+    digest = config.base_config_sha256
+    config.finalize()
+
+    assert isinstance(config.lifecycle, Mirror.Config)
+    assert (config.lifecycle.source, config.lifecycle.derived) == ("changed", "changed")
+    assert config.base_config_sha256 == digest
+    assert digest == base.finalized().base_config_sha256
+    assert digest != config.make().resolved_config_sha256
 
 
 class Mirror:

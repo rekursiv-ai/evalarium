@@ -20,7 +20,7 @@ def _validate(
     values: dict[str, str],
     *,
     environment: dict[str, str] | None = None,
-    url: str | None = None,
+    url: str = "",
 ) -> bool:
     return validate_knowop_topology(
         values=values,

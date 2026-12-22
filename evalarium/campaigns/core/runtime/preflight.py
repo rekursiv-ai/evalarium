@@ -27,7 +27,7 @@ def validate_knowop_topology(
     *,
     values: Mapping[str, str],
     session_environment: Mapping[str, str],
-    endpoint_url: str | None,
+    endpoint_url: str,
 ) -> bool:
     """Reject remote launches that still point at local-only resources.
 
@@ -41,7 +41,7 @@ def validate_knowop_topology(
         ``knowop_remote_cwd``, ``knowop_network_scope``, and
         ``knowop_filesystem_scope``.
       session_environment: The variables the remote session receives.
-      endpoint_url: The Trackinizer URL the session must reach, if any.
+      endpoint_url: The Trackinizer URL the session must reach; empty if none.
 
     Returns:
       remote: Whether the session runs on a KnowOp host rather than here.
@@ -53,6 +53,7 @@ def validate_knowop_topology(
 
     """
     host = values.get("knowop_host") or ""
+    remote_cwd = values.get("knowop_remote_cwd") or ""
     placement = values.get("knowop_placement", "host" if host else "current")
     if placement not in {"current", "host"}:
         # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
@@ -66,7 +67,7 @@ def validate_knowop_topology(
             "KnowOp host placement requires an explicit host name",
         )
         # pragma: no mutate end
-    if not (values.get("knowop_remote_cwd") or ""):
+    if not remote_cwd:
         # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         raise DeploymentPreflightError(
             "remote KnowOp execution requires an explicit host-side cwd; "
@@ -74,7 +75,7 @@ def validate_knowop_topology(
         )
         # pragma: no mutate end
     if (
-        endpoint_url is not None
+        endpoint_url
         and urlsplit(endpoint_url).hostname in {"localhost", "127.0.0.1", "::1"}
         and values.get("knowop_network_scope") != "loopback"
     ):

@@ -444,6 +444,22 @@ class Evaluation:
         output_dir: Path | None = None
         """Optional directory where RunReceipt JSON is written."""
 
+        base_config_sha256: str = ""
+        """Digest of the protocol before the selected arm's overrides; derived."""
+
+        @override
+        def finalize(self) -> Self:
+            # Overrides apply before the children finalize, so derived fields
+            # see them; once applied, a refinalize must not apply them again.
+            if not self.base_config_sha256:
+                base = self.copy_tree()
+                base.selected_treatment = None
+                self.base_config_sha256 = _config_digest(base)
+                selected = _treatment_config(self)
+                if isinstance(selected, TreatmentSpec.Config) and selected.overrides:
+                    apply_overrides(self, list(selected.overrides))
+            return super().finalize()
+
     def __init__(self, config: Config) -> None:
         if not config.name.strip() or not config.objective.strip():
             raise ValueError("eval name and objective must not be empty")
@@ -454,10 +470,11 @@ class Evaluation:
         ]
         if unknown:
             raise ValueError("unsupported lifecycle phases: " + ", ".join(unknown))
-        base_snapshot = config.finalized()
-        base_snapshot.selected_treatment = None
-        self.base_config_sha256 = _config_digest(base_snapshot)
-        config, self.treatment_overrides = _apply_selected_treatment_overrides(config)
+        self.base_config_sha256 = config.base_config_sha256
+        selected = _treatment_config(config)
+        self.treatment_overrides = (
+            selected.overrides if isinstance(selected, TreatmentSpec.Config) else ()
+        )
         self.config = config
         self.resolved_config_sha256 = _config_digest(config)
         self.name = config.name
@@ -754,20 +771,6 @@ def _treatment_config(config: Evaluation.Config) -> Makeable[TreatmentSpec]:
     )
 
 
-def _apply_selected_treatment_overrides(
-    config: Evaluation.Config,
-) -> tuple[Evaluation.Config, tuple[str, ...]]:
-    """Apply the selected arm's typed Configgle overlays to a copy."""
-    selected = _treatment_config(config)
-    overrides = selected.overrides if isinstance(selected, TreatmentSpec.Config) else ()
-    if not overrides:
-        return config, ()
-    resolved = config.finalized()
-    apply_overrides(resolved, list(overrides))
-    resolved.selected_treatment = config.selected_treatment
-    return resolved, overrides
-
-
 def _select_treatment(
     config: Evaluation.Config,
 ) -> tuple[tuple[TreatmentSpec, ...], TreatmentSpec]:
@@ -804,8 +807,8 @@ def _select_treatment(
 class EvaluationProtocolRunner:
     """Execute every declared treatment from one evaluation protocol.
 
-    Each arm receives a fresh finalized Configgle tree, applies only its own
-    typed treatment overlays, and emits an independent receipt. This runner
+    Each arm receives a fresh copy of the protocol, applies only its own typed
+    treatment overlays before finalizing, and emits an independent receipt. This runner
     owns arm expansion; campaign and benchmark executors remain unchanged.
     """
 
@@ -834,7 +837,7 @@ class EvaluationProtocolRunner:
             return
         snapshots: list[tuple[str, dict[str, PlainTree]]] = []
         for treatment in treatments:
-            arm = base.finalized()
+            arm = config.copy_tree()
             arm.selected_treatment = treatment.name
             snapshots.append(
                 (treatment.name, _plain_paths(_effective_snapshot(arm.make()))),
@@ -876,8 +879,8 @@ class EvaluationProtocolRunner:
           receipts: One receipt per treatment.
 
         """
+        cls.validate_controls(config)
         base = config.finalized()
-        cls.validate_controls(base)
         names = [
             treatment.name
             for treatment in (tuple(base.treatments) or (base.treatment,))
@@ -886,7 +889,7 @@ class EvaluationProtocolRunner:
         prefix = run_id_prefix or base.name
         receipts: list[RunReceipt] = []
         for name in names:
-            arm = base.finalized()
+            arm = config.copy_tree()
             arm.selected_treatment = name
             receipts.append(arm.make().run(run_id=f"{prefix}-{name}"))
         return tuple(receipts)

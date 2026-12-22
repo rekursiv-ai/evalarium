@@ -247,7 +247,7 @@ class KnowOpNativeExecutor:
         remote = validate_knowop_topology(
             values=preflight_values,
             session_environment=session_environment,
-            endpoint_url=None if target is None else target.endpoint_url(),
+            endpoint_url="" if target is None else target.endpoint_url(),
         )
 
         host_connection: KnowOpHostConnection | None = None
