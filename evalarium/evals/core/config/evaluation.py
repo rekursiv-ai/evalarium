@@ -158,7 +158,7 @@ class PassthroughCollector:
         pass
 
     def __init__(self, config: Config) -> None:
-        self.config = config
+        del config
 
     def collect(
         self,
@@ -204,7 +204,7 @@ class CampaignBenchmarkPipelineExecutor:
     def __init__(self, config: Config) -> None:
         if config.campaign is None or config.benchmark is None:
             raise ValueError(
-                "campaign-benchmark pipeline requires campaign and benchmark executors",
+                "campaign-benchmark pipeline requires campaign and benchmark executors",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         self.campaign = config.campaign.make()
         self.benchmark = config.benchmark.make()
@@ -461,10 +461,12 @@ class Evaluation:
             return super().finalize()
 
     def __init__(self, config: Config) -> None:
+        # pragma: no mutate[diagnostic-text] start -- Error wording is for people.
         if not config.name.strip() or not config.objective.strip():
             raise ValueError("eval name and objective must not be empty")
         if not config.primary_metric.strip():
             raise ValueError("eval primary_metric must not be empty")
+        # pragma: no mutate end
         unknown = [
             phase for phase in config.lifecycle_phases if phase not in LIFECYCLE_PHASES
         ]
@@ -488,14 +490,16 @@ class Evaluation:
         }
         if self.benchmark is not None:
             if "benchmark" in self.benchmarks:
-                raise ValueError("benchmark component name 'benchmark' is reserved")
+                raise ValueError(
+                    "benchmark component name 'benchmark' is reserved",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+                )
             self.benchmarks.setdefault(self.benchmark.name, self.benchmark)
         self.components = {
             key: component.make() for key, component in config.components.items()
         }
         if self.campaign is None and not self.benchmarks and not self.components:
             raise ValueError(
-                "eval must compose at least one campaign, benchmark, or component",
+                "eval must compose at least one campaign, benchmark, or component",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         self.treatments, self.treatment = _select_treatment(config)
         self.runtime = config.runtime.make()
@@ -560,7 +564,7 @@ class Evaluation:
         sources: list[str] = []
         for path, separator in parts:
             if path.is_file():
-                text = path.read_text(encoding="utf-8")
+                text = path.read_bytes().decode()
                 chunks.append(separator + text if chunks else text)
                 sources.append(str(path))
         if not chunks:
@@ -657,11 +661,7 @@ class Evaluation:
         for integration in self.treatment.integrations:
             if integration.session_env_builder is not None:
                 session_env.update(integration.session_env_builder(plan))
-        return (
-            plan
-            if session_env == plan.session_env
-            else replace(plan, session_env=session_env)
-        )
+        return replace(plan, session_env=session_env)
 
     def run(self, *, run_id: str | None = None) -> RunReceipt:
         """Execute the configured arm and emit a standard receipt.
@@ -778,7 +778,9 @@ def _select_treatment(
     declared = tuple(item.make() for item in config.treatments)
     names = {treatment.name for treatment in declared}
     if len(names) != len(declared):
-        raise ValueError("evaluation treatment names must be unique")
+        raise ValueError(
+            "evaluation treatment names must be unique",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
     invoked = (
         config.treatment.make()
         if not isinstance(config.treatment, TreatmentSpec.Config)
@@ -787,7 +789,9 @@ def _select_treatment(
     )
     if not declared:
         if invoked is None:
-            raise ValueError("evaluation requires a treatment arm")
+            raise ValueError(
+                "evaluation requires a treatment arm",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         return (invoked,), invoked
     if config.selected_treatment is not None:
         if config.selected_treatment not in names:
@@ -840,12 +844,17 @@ class EvaluationProtocolRunner:
             arm = config.copy_tree()
             arm.selected_treatment = treatment.name
             snapshots.append(
-                (treatment.name, _plain_paths(_effective_snapshot(arm.make()))),
+                (
+                    treatment.name,
+                    _plain_paths(
+                        from_plain(to_plain(arm.make().config), dict[str, PlainTree]),
+                    ),
+                ),
             )
         reference_name, reference = snapshots[0]
         for treatment_name, snapshot in snapshots[1:]:
             overrides = tuple(
-                override.split("=", 1)[0]
+                override.partition("=")[0]
                 for treatment in treatments
                 if treatment.name in {reference_name, treatment_name}
                 for override in treatment.overrides
@@ -859,7 +868,10 @@ class EvaluationProtocolRunner:
             if undeclared:
                 raise ValueError(
                     "treatments differ outside declared overrides: "
-                    f"{reference_name} vs {treatment_name}: " + ", ".join(undeclared),
+                    f"{reference_name} vs {treatment_name}: "
+                    + ", ".join(  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+                        undeclared,
+                    ),
                 )
 
     @classmethod
@@ -917,26 +929,10 @@ def _plain_paths(value: PlainTree, prefix: str = "") -> dict[str, PlainTree]:
 
 def _allowed_difference(path: str, override_paths: tuple[str, ...]) -> bool:
     """Return whether an arm may differ at ``path``."""
-    return (
-        path == "selected_treatment"
-        or path.startswith("effective_treatment.")
-        or any(
-            path == override or path.startswith(f"{override}.")
-            for override in override_paths
-        )
+    return path == "selected_treatment" or any(
+        path == override or path.startswith(f"{override}.")
+        for override in override_paths
     )
-
-
-def _effective_snapshot(evaluation: Evaluation) -> dict[str, PlainTree]:
-    """Serialize operational state while excluding arm declarations."""
-    config = from_plain(to_plain(evaluation.config), dict[str, PlainTree])
-    for key in ("treatments", "treatment", "selected_treatment", "controls"):
-        config.pop(key, None)
-    treatment = from_plain(to_plain(evaluation.treatment.config), dict[str, PlainTree])
-    for key in ("name", "description", "changes", "overrides"):
-        treatment.pop(key, None)
-    config["effective_treatment"] = treatment
-    return config
 
 
 __all__ = [

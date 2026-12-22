@@ -3,10 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Self, override
 
+import hashlib
+import json
 import sys
 
 from configgle import Fig, Makes
-from treekle import PlainTree, json_loads
+from treekle import PlainTree, from_plain, json_loads, to_plain
 
 import pytest
 
@@ -645,9 +647,35 @@ def test_arms_may_differ_only_where_they_declare() -> None:
     )
     with pytest.raises(
         ValueError,
-        match=r"differ outside declared overrides: a vs b: lifecycle.derived",
+        match=r"differ outside declared overrides: a vs b: lifecycle\.derived\.0$",
     ):
         EvaluationProtocolRunner.validate_controls(derived)
+    EvaluationProtocolRunner.validate_controls(
+        _config(
+            treatments=[_treatment("a"), _treatment("b", "runtime.sagent.model=x=y")],
+            treatment=TreatmentSpec.Config(),
+        ),
+    )
+
+
+def test_the_config_digest_is_canonical_json() -> None:
+    forward = _config()
+    forward.controls.update({"a": 1, "b": 2})
+    backward = _config()
+    backward.controls.update({"b": 2, "a": 1})
+
+    evaluation = forward.make()
+
+    canonical = json.dumps(
+        from_plain(to_plain(evaluation.config), dict[str, PlainTree]),
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    assert (
+        evaluation.resolved_config_sha256
+        == hashlib.sha256(canonical.encode()).hexdigest()
+    )
+    assert evaluation.resolved_config_sha256 == backward.make().resolved_config_sha256
 
 
 def test_a_refinalize_keeps_the_base_digest_and_the_applied_override() -> None:
@@ -664,7 +692,10 @@ def test_a_refinalize_keeps_the_base_digest_and_the_applied_override() -> None:
     config.finalize()
 
     assert isinstance(config.lifecycle, Mirror.Config)
-    assert (config.lifecycle.source, config.lifecycle.derived) == ("changed", "changed")
+    assert (config.lifecycle.source, config.lifecycle.derived) == (
+        "changed",
+        ("changed",),
+    )
     assert config.base_config_sha256 == digest
     assert digest == base.finalized().base_config_sha256
     assert digest != config.make().resolved_config_sha256
@@ -677,16 +708,119 @@ class Mirror:
         source: str = ""
         """The field overrides set."""
 
-        derived: str = ""
-        """A copy of ``source``, derived at finalize."""
+        derived: tuple[str, ...] = ()
+        """``source`` alone, derived at finalize."""
 
         @override
         def finalize(self) -> Self:
-            self.derived = self.source
+            self.derived = (self.source,)
             return super().finalize()
 
     def __init__(self, config: Config) -> None:
         self.config = config
+
+
+def test_the_default_executor_reports_a_dry_run() -> None:
+    evaluation = _config().make()
+
+    result = NoOpExecutor.Config().make().execute(evaluation, run_id="r")
+
+    assert result == ExecutionResult(
+        status="dry_run",
+        diagnostics={
+            "note": "No executor injected; dry-run only.",
+            "treatment": "baseline",
+        },
+        run_id="r",
+    )
+
+
+def test_the_default_collector_returns_the_execution_unchanged() -> None:
+    evaluation = _config().make()
+    execution = ExecutionResult(status="complete", run_id="r")
+
+    collected = (
+        evaluation_module.PassthroughCollector.Config()
+        .make()
+        .collect(evaluation, execution=execution, run_id="r")
+    )
+
+    assert collected is execution
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_the_plan_carries_the_prompt_skills_and_inputs(tmp_path: Path) -> None:
+    benchmark = _component("b")
+    benchmark.skills = (_write(tmp_path / "b-skill.md", "bs"),)
+    component = _component()
+    component.skills = (_write(tmp_path / "k.md", "k"), tmp_path / "c-skill.md")
+    evaluation = _config(
+        campaign=_campaign(tmp_path),
+        benchmark=benchmark,
+        components={"example": component},
+        inputs=(_write(tmp_path / "in.json", "{}"), tmp_path / "absent.json"),
+        skills=(tmp_path / "c-skill.md",),
+    ).make()
+
+    plan = evaluation.prepare_plan(run_id="r")
+
+    skills = ("c-skill.md", "absent.md", "b-skill.md", "k.md")
+    assert plan.campaign is evaluation.campaign
+    assert plan.run_id == "r"
+    assert (plan.rendered_prompt, plan.prompt_sources, plan.prompt_sha256) == (
+        "C",
+        (str(tmp_path / "campaign.md"),),
+        _sha("C"),
+    )
+    assert plan.skill_sources == tuple(str(tmp_path / name) for name in skills)
+    assert plan.skill_digests == {
+        str(tmp_path / "c-skill.md"): _sha("cs"),
+        str(tmp_path / "b-skill.md"): _sha("bs"),
+        str(tmp_path / "k.md"): _sha("k"),
+    }
+    assert plan.input_digests == {"in.json": _sha("{}")}
+    assert plan.native_revisions == {}
+    assert plan.selected_target is None
+    assert plan.treatment_overrides == evaluation.treatment_overrides
+    assert plan.base_config_sha256 == evaluation.base_config_sha256
+    assert plan.resolved_config_sha256 == evaluation.resolved_config_sha256
+    assert plan.launcher_env == evaluation.runtime.local_launcher_environment()
+    assert plan.timeout_seconds == evaluation.budget.bounded_duration(None)
+
+
+def test_the_plan_carries_the_selected_target() -> None:
+    target = TrackinizerTarget.Config()
+    target.name = "t"
+    runtime = RuntimeBinding.Config()
+    runtime.targets["t"] = target
+    treatment = _treatment()
+    treatment.target_name = "t"
+    evaluation = _config(runtime=runtime, treatment=treatment).make()
+
+    plan = evaluation.prepare_plan(run_id="r")
+
+    assert plan.selected_target is evaluation.runtime.targets["t"]
+
+
+def test_the_first_prompt_part_drops_its_separator(tmp_path: Path) -> None:
+    campaign = _campaign(tmp_path)
+    campaign.prompt = None
+    treatment = _treatment()
+    treatment.prompt = _write(tmp_path / "tp.md", "P")
+    config = _config(
+        campaign=campaign,
+        prompt_profile=_profile(("e", _write(tmp_path / "e.md", "É"), " + ")),
+        treatment=treatment,
+    )
+
+    assert config.make().render_prompt() == (
+        "É\n\nP",
+        (str(tmp_path / "e.md"), str(tmp_path / "tp.md")),
+        _sha("É\n\nP"),
+    )
 
 
 if __name__ == "__main__":
