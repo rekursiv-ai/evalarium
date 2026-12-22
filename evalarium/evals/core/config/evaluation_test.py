@@ -7,7 +7,7 @@ import hashlib
 import json
 import sys
 
-from configgle import Fig, Makes
+from configgle import Fig, InlineConfig, Makes
 from treekle import PlainTree, from_plain, json_loads, to_plain
 
 import pytest
@@ -37,7 +37,7 @@ from evalarium.evals.core.config.treatments import IntegrationBinding, Treatment
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
 
     from evalarium.evals.core.config.plan import ExecutionPlan
 
@@ -821,6 +821,548 @@ def test_the_first_prompt_part_drops_its_separator(tmp_path: Path) -> None:
         (str(tmp_path / "e.md"), str(tmp_path / "tp.md")),
         _sha("É\n\nP"),
     )
+
+
+def _made_treatment() -> TreatmentSpec:
+    return _treatment().make()
+
+
+def test_an_evaluation_keeps_its_identity_and_settings() -> None:
+    config = _config(
+        objective="Measure well.",
+        higher_is_better=False,
+        benchmark=_component("single"),
+    )
+
+    evaluation = config.make()
+
+    assert evaluation.objective == "Measure well."
+    assert evaluation.higher_is_better is False
+    assert evaluation.benchmarks["single"] is evaluation.benchmark
+    assert len(evaluation.base_config_sha256) == 64
+    assert len(evaluation.resolved_config_sha256) == 64
+    assert evaluation.treatment_overrides == ()
+
+
+def test_an_inline_treatment_declares_no_overrides() -> None:
+    evaluation = _config(treatment=InlineConfig(_made_treatment)).make()
+
+    assert evaluation.treatment.name == "baseline"
+    assert evaluation.treatment_overrides == ()
+
+
+class PhaseRecorder:
+    """A target lifecycle implementing every phase, recording each call."""
+
+    class Config(Fig["PhaseRecorder"]):
+        pass
+
+    def __init__(self, config: Config) -> None:
+        del config
+        self.ran: list[tuple[str, Path | None]] = []
+
+    def preflight(self, *, evidence_dir: Path | None = None) -> dict[str, PlainTree]:
+        return self._record("preflight", evidence_dir)
+
+    def prepare(self, *, evidence_dir: Path | None = None) -> dict[str, PlainTree]:
+        return self._record("prepare", evidence_dir)
+
+    def restore(self, *, evidence_dir: Path | None = None) -> dict[str, PlainTree]:
+        return self._record("restore", evidence_dir)
+
+    def inspect(self, *, evidence_dir: Path | None = None) -> dict[str, PlainTree]:
+        return self._record("inspect", evidence_dir)
+
+    def collect_artifacts(
+        self,
+        *,
+        evidence_dir: Path | None = None,
+    ) -> dict[str, PlainTree]:
+        return self._record("collect_artifacts", evidence_dir)
+
+    def _record(self, phase: str, evidence_dir: Path | None) -> dict[str, PlainTree]:
+        self.ran.append((phase, evidence_dir))
+        return {"phase": phase}
+
+
+class PhaseMarkingStage(FakeStage):
+    """A stage that marks, in the lifecycle's record, when it executed."""
+
+    class Config(Makes["PhaseMarkingStage"], FakeStage.Config):
+        pass
+
+    @override
+    def execute(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: ExecutionPlan | None = None,
+    ) -> ExecutionResult:
+        assert isinstance(eval_run.lifecycle, PhaseRecorder)
+        assert plan is not None
+        eval_run.lifecycle.ran.append(("execute", plan.output_dir))
+        return super().execute(eval_run, run_id=run_id, plan=plan)
+
+
+class RecordingCollector:
+    """A collector recording the evaluations and run ids it was handed."""
+
+    class Config(Fig["RecordingCollector"]):
+        pass
+
+    def __init__(self, config: Config) -> None:
+        del config
+        self.calls: list[tuple[Evaluation, str]] = []
+
+    def collect(
+        self,
+        eval_run: Evaluation,
+        *,
+        execution: ExecutionResult,
+        run_id: str,
+    ) -> ExecutionResult:
+        self.calls.append((eval_run, run_id))
+        return execution
+
+
+def _accept_native_runtimes(runtimes: Mapping[str, NativeRuntimeTarget]) -> None:
+    del runtimes
+
+
+def test_pre_phases_run_before_the_executor_and_post_phases_after(
+    tmp_path: Path,
+) -> None:
+    evaluation = _config(
+        executor=PhaseMarkingStage.Config(),
+        lifecycle=PhaseRecorder.Config(),
+        lifecycle_phases=(
+            "restore",
+            "collect_artifacts",
+            "prepare",
+            "inspect",
+            "preflight",
+        ),
+        output_dir=tmp_path,
+    ).make()
+
+    receipt = evaluation.run(run_id="r")
+
+    evidence = tmp_path / "eval" / "baseline" / "r" / "lifecycle"
+    assert isinstance(evaluation.lifecycle, PhaseRecorder)
+    assert evaluation.lifecycle.ran == [
+        ("restore", evidence),
+        ("prepare", evidence),
+        ("preflight", evidence),
+        ("execute", evidence.parent),
+        ("collect_artifacts", evidence),
+        ("inspect", evidence),
+    ]
+    assert receipt.provenance["lifecycle"] == {
+        phase: {"phase": phase}
+        for phase in ("restore", "prepare", "preflight", "collect_artifacts", "inspect")
+    }
+
+
+def test_a_receipt_carries_every_provenance_field(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        evaluation_module,
+        "validate_native_runtimes",
+        _accept_native_runtimes,
+    )
+    runtime = RuntimeBinding.Config()
+    runtime.require_native_runtimes = True
+    for name, revision in (("rev", "plan"), ("x", "abc")):
+        native = NativeRuntimeTarget.Config()
+        native.owner = name
+        native.revision = revision
+        native.repository = tmp_path
+        native.python = Path(sys.executable)
+        runtime.native_runtimes[name] = native
+    treatment = _treatment()
+    treatment.sagent = SagentSettings.Config()
+    treatment.sagent.model_provider = "openai"
+    skill = _write(tmp_path / "s.md", "s")
+    inputs = (_write(tmp_path / "in", "{}"), _write(tmp_path / "other.json", "[]"))
+    config = _config(
+        campaign=_campaign(tmp_path),
+        treatment=treatment,
+        executor=FakeStage.Config(),
+        collector=RecordingCollector.Config(),
+        runtime=runtime,
+        skills=(skill,),
+        inputs=inputs,
+        primary_metric="accuracy",
+        higher_is_better=False,
+        output_dir=tmp_path / "out",
+    )
+    evaluation = config.make()
+
+    receipt = evaluation.run(run_id="r")
+
+    assert isinstance(evaluation.collector, RecordingCollector)
+    assert evaluation.collector.calls == [(evaluation, "r")]
+    assert (
+        receipt.campaign_id,
+        receipt.eval_id,
+        receipt.treatment,
+        receipt.run_id,
+    ) == ("camp", "eval", "baseline", "r")
+    assert receipt.native_revisions == {"rev": "r", "x": "abc"}
+    assert receipt.input_digests == {
+        "in": "x",
+        "other.json": evaluation.compute_input_digests()["other.json"],
+    }
+    provenance = receipt.provenance
+    assert provenance["prompt_sha256"] == evaluation.render_prompt()[2]
+    assert provenance["skill_digests"] == evaluation.compute_skill_digests()
+    assert str(skill) in evaluation.compute_skill_digests()
+    assert provenance["config"] == from_plain(
+        to_plain(evaluation.config),
+        dict[str, PlainTree],
+    )
+    assert provenance["treatment_overrides"] == []
+    assert provenance["base_config_sha256"] == evaluation.base_config_sha256
+    assert provenance["resolved_config_sha256"] == evaluation.resolved_config_sha256
+    assert (provenance["primary_metric"], provenance["higher_is_better"]) == (
+        "accuracy",
+        False,
+    )
+    assert "sagent_model" not in provenance
+    written = json_loads(
+        (tmp_path / "out" / "r.json").read_bytes(),
+        dict[str, PlainTree],
+    )
+    assert written["provenance"] == json_loads(
+        json.dumps(to_plain(provenance)),
+        dict[str, PlainTree],
+    )
+
+
+def test_a_run_without_an_id_names_itself_after_its_treatment(tmp_path: Path) -> None:
+    receipt = _config(output_dir=tmp_path).make().run()
+
+    treatment, _, suffix = receipt.run_id.partition("-")
+    assert (treatment, len(suffix)) == ("baseline", 8)
+    assert int(suffix, 16) >= 0
+    assert (tmp_path / f"{receipt.run_id}.json").is_file()
+    assert set(receipt.provenance) == {
+        "diagnostics",
+        "config",
+        "treatment_overrides",
+        "base_config_sha256",
+        "resolved_config_sha256",
+        "primary_metric",
+        "higher_is_better",
+    }
+
+
+class CampaignRunStage(FakeStage):
+    """A campaign stage reporting its own run id and provenance."""
+
+    class Config(Makes["CampaignRunStage"], FakeStage.Config):
+        run_id: str = ""
+        """The run id it reports; empty reports none."""
+
+    @override
+    def execute(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: ExecutionPlan | None = None,
+    ) -> ExecutionResult:
+        assert isinstance(self.config, CampaignRunStage.Config)
+        assert plan is not None
+        RECORDED_PLANS.append(plan)
+        result = super().execute(eval_run, run_id=run_id, plan=plan)
+        return ExecutionResult(
+            status="dry_run",
+            artifacts=result.artifacts,
+            metrics=result.metrics,
+            native_ids=result.native_ids,
+            native_revisions=result.native_revisions,
+            input_digests=result.input_digests,
+            provenance={"p": 1},
+            run_id=self.config.run_id or None,
+        )
+
+
+class CandidateRecorder(FakeStage):
+    """A benchmark stage recording the plan and candidate it was handed."""
+
+    class Config(Makes["CandidateRecorder"], FakeStage.Config):
+        pass
+
+    def execute_with_candidate(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: ExecutionPlan,
+        candidate: Mapping[str, PlainTree],
+    ) -> ExecutionResult:
+        RECORDED_PLANS.append(plan)
+        RECORDED_CANDIDATES.append(dict(candidate))
+        return self.execute(eval_run, run_id=run_id, plan=plan)
+
+
+RECORDED_PLANS: list[ExecutionPlan] = []
+RECORDED_CANDIDATES: list[dict[str, PlainTree]] = []
+
+
+@pytest.fixture
+def recorded() -> Iterator[None]:
+    RECORDED_PLANS.clear()
+    RECORDED_CANDIDATES.clear()
+    yield
+    RECORDED_PLANS.clear()
+    RECORDED_CANDIDATES.clear()
+
+
+@pytest.mark.usefixtures("recorded")
+@pytest.mark.parametrize(
+    ("with_campaign", "campaign_run", "campaign_name", "manifest_run"),
+    [(True, "c-run", "camp", "c-run"), (False, "", "eval", "r")],
+)
+def test_a_candidate_stage_receives_the_whole_campaign_manifest(
+    tmp_path: Path,
+    with_campaign: bool,
+    campaign_run: str,
+    campaign_name: str,
+    manifest_run: str,
+) -> None:
+    pipeline = CampaignBenchmarkPipelineExecutor.Config()
+    campaign_stage = CampaignRunStage.Config()
+    campaign_stage.run_id = campaign_run
+    pipeline.campaign = campaign_stage
+    pipeline.benchmark = CandidateRecorder.Config()
+    campaign = _campaign(tmp_path) if with_campaign else None
+    evaluation = _config(campaign=campaign, executor=pipeline).make()
+    plan = evaluation.prepare_plan(run_id="r")
+
+    result = evaluation.executor.execute(evaluation, run_id="r", plan=plan)
+
+    assert [plan, plan] == RECORDED_PLANS
+    assert [
+        {
+            "candidate_manifest": {
+                "schema": "rekursiv.candidate_manifest.v1",
+                "evaluation_id": "eval",
+                "run_id": manifest_run,
+                "campaign": campaign_name,
+                "status": "dry_run",
+                "artifacts": {"a": 1},
+                "metrics": {"score": 0.8},
+                "native_ids": {"id": "r"},
+                "native_revisions": {"rev": "r"},
+                "input_digests": {"in": "x"},
+                "provenance": {"p": 1},
+            },
+        },
+    ] == RECORDED_CANDIDATES
+    assert (result.status, result.run_id) == ("complete", "r")
+
+
+def test_an_undeclared_invocation_treatment_applies_its_overrides() -> None:
+    evaluation = _config(treatment=_treatment("solo", "runtime.sagent.model=m")).make()
+
+    assert evaluation.treatment_overrides == ("runtime.sagent.model=m",)
+    assert evaluation.runtime.sagent.model == "m"
+
+
+class RecordingStage:
+    """A stage returning a result keyed by ``key``, recording every call."""
+
+    class Config(Fig["RecordingStage"]):
+        key: str = "c"
+        """The key of every result field."""
+
+        status: str = "complete"
+        """The result's status."""
+
+        failure_reason: str | None = None
+        """The result's failure reason."""
+
+        run_id: str | None = None
+        """The result's run id."""
+
+    def __init__(self, config: Config) -> None:
+        self.config = config
+        self.calls: list[tuple[Evaluation, str, ExecutionPlan | None]] = []
+
+    def execute(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: ExecutionPlan | None = None,
+    ) -> ExecutionResult:
+        self.calls.append((eval_run, run_id, plan))
+        key = self.config.key
+        return ExecutionResult(
+            status=self.config.status,
+            artifacts={key: 1},
+            metrics={key: 1.0},
+            diagnostics={key: 2},
+            failure_reason=self.config.failure_reason,
+            native_ids={key: "i"},
+            native_revisions={key: "v"},
+            input_digests={key: "d"},
+            run_id=self.config.run_id,
+        )
+
+
+def _stage(
+    key: str,
+    status: str = "complete",
+    *,
+    failure_reason: str | None = None,
+    run_id: str | None = None,
+) -> RecordingStage.Config:
+    config = RecordingStage.Config()
+    config.key = key
+    config.status = status
+    config.failure_reason = failure_reason
+    config.run_id = run_id
+    return config
+
+
+def _recording_pipeline(
+    campaign: RecordingStage.Config,
+    benchmark: RecordingStage.Config,
+    *,
+    keep_going: bool = False,
+) -> tuple[Evaluation, CampaignBenchmarkPipelineExecutor]:
+    config = CampaignBenchmarkPipelineExecutor.Config()
+    config.campaign = campaign
+    config.benchmark = benchmark
+    config.run_benchmark_after_campaign_failure = keep_going
+    evaluation = _config(executor=config).make()
+    assert isinstance(evaluation.executor, CampaignBenchmarkPipelineExecutor)
+    return evaluation, evaluation.executor
+
+
+def _recorded(stage: object) -> RecordingStage:
+    assert isinstance(stage, RecordingStage)
+    return stage
+
+
+@pytest.mark.parametrize("missing", ["campaign", "benchmark"])
+def test_a_pipeline_with_one_stage_is_refused(missing: str) -> None:
+    config = CampaignBenchmarkPipelineExecutor.Config()
+    config.campaign = _stage("c")
+    config.benchmark = _stage("b")
+    setattr(config, missing, None)
+
+    with pytest.raises(ValueError, match="requires campaign and benchmark"):
+        config.make()
+
+
+@pytest.mark.parametrize(
+    ("campaign_reason", "benchmark_reason", "reason"),
+    [(None, None, None), ("c-note", None, "c-note"), ("c-note", "b-bad", "b-bad")],
+)
+def test_a_pipeline_merges_every_field_of_both_stages(
+    campaign_reason: str | None,
+    benchmark_reason: str | None,
+    reason: str | None,
+) -> None:
+    evaluation, pipeline = _recording_pipeline(
+        _stage("c", failure_reason=campaign_reason, run_id="camp-run"),
+        _stage("b", failure_reason=benchmark_reason),
+    )
+    plan = evaluation.prepare_plan(run_id="r")
+
+    result = pipeline.execute(evaluation, run_id="r", plan=plan)
+
+    assert result == ExecutionResult(
+        status="complete",
+        artifacts={"campaign": {"c": 1}, "benchmark": {"b": 1}},
+        metrics={"campaign.c": 1.0, "benchmark.b": 1.0},
+        diagnostics={"campaign": {"c": 2}, "benchmark": {"b": 2}},
+        failure_reason=reason,
+        native_ids={"campaign.c": "i", "benchmark.b": "i"},
+        native_revisions={"campaign.c": "v", "benchmark.b": "v"},
+        input_digests={"c": "d", "b": "d"},
+        run_id="r",
+    )
+    assert _recorded(pipeline.campaign).calls == [(evaluation, "r", plan)]
+    assert _recorded(pipeline.benchmark).calls == [(evaluation, "r", plan)]
+
+
+def test_both_stages_share_the_plan_the_pipeline_prepares() -> None:
+    evaluation, pipeline = _recording_pipeline(_stage("c"), _stage("b"))
+
+    pipeline.execute(evaluation, run_id="r")
+
+    [(_, _, campaign_plan)] = _recorded(pipeline.campaign).calls
+    [(_, _, benchmark_plan)] = _recorded(pipeline.benchmark).calls
+    assert campaign_plan is not None
+    assert campaign_plan.run_id == "r"
+    assert benchmark_plan is campaign_plan
+
+
+@pytest.mark.parametrize(
+    ("campaign_status", "benchmark_status", "status"),
+    [
+        ("dry_run", "complete", "complete"),
+        ("complete", "failed", "incomplete"),
+        ("dry_run", "dry_run", "incomplete"),
+    ],
+)
+def test_a_successful_campaign_runs_the_benchmark(
+    campaign_status: str,
+    benchmark_status: str,
+    status: str,
+) -> None:
+    evaluation, pipeline = _recording_pipeline(
+        _stage("c", campaign_status),
+        _stage("b", benchmark_status),
+    )
+
+    result = pipeline.execute(evaluation, run_id="r")
+
+    assert result.status == status
+    assert len(_recorded(pipeline.benchmark).calls) == 1
+
+
+def test_a_failed_campaign_stops_with_only_its_own_result() -> None:
+    evaluation, pipeline = _recording_pipeline(
+        _stage("c", "failed", failure_reason="c-bad", run_id="camp-run"),
+        _stage("b"),
+    )
+
+    result = pipeline.execute(evaluation, run_id="r")
+
+    assert result == ExecutionResult(
+        status="failed",
+        artifacts={"campaign": {"c": 1}},
+        metrics={"campaign.c": 1.0},
+        diagnostics={"campaign": {"c": 2}},
+        failure_reason="c-bad",
+        native_ids={"campaign.c": "i"},
+        native_revisions={"campaign.c": "v"},
+        input_digests={"c": "d"},
+        run_id="r",
+    )
+    assert _recorded(pipeline.benchmark).calls == []
+
+
+def test_a_failed_campaign_keeps_its_status_when_the_benchmark_runs() -> None:
+    evaluation, pipeline = _recording_pipeline(
+        _stage("c", "failed", failure_reason="c-bad"),
+        _stage("b"),
+        keep_going=True,
+    )
+
+    result = pipeline.execute(evaluation, run_id="r")
+
+    assert (result.status, result.failure_reason) == ("failed", "c-bad")
+    assert len(_recorded(pipeline.benchmark).calls) == 1
 
 
 if __name__ == "__main__":

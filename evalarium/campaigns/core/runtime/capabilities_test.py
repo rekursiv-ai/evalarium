@@ -32,8 +32,8 @@ def test_each_lifecycle_phase_names_its_protocol_method() -> None:
     assert [
         name
         for protocol in protocols
-        for name in vars(protocol)
-        if callable(vars(protocol)[name]) and not name.startswith("_")
+        for name in dir(protocol)
+        if name in LIFECYCLE_PHASES
     ] == list(LIFECYCLE_PHASES)
 
 

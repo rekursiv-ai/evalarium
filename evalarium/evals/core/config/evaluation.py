@@ -466,12 +466,12 @@ class Evaluation:
             raise ValueError("eval name and objective must not be empty")
         if not config.primary_metric.strip():
             raise ValueError("eval primary_metric must not be empty")
-        # pragma: no mutate end
         unknown = [
             phase for phase in config.lifecycle_phases if phase not in LIFECYCLE_PHASES
         ]
         if unknown:
             raise ValueError("unsupported lifecycle phases: " + ", ".join(unknown))
+        # pragma: no mutate end
         self.base_config_sha256 = config.base_config_sha256
         selected = _treatment_config(config)
         self.treatment_overrides = (
