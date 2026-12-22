@@ -37,7 +37,7 @@ from evalarium.evals.core.config.treatments import IntegrationBinding, Treatment
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Mapping
 
     from evalarium.evals.core.config.plan import ExecutionPlan
 
@@ -150,7 +150,10 @@ def _config(**fields: object) -> Evaluation.Config:
     [
         ({"name": " "}, "name and objective must not be empty"),
         ({"primary_metric": " "}, "primary_metric must not be empty"),
-        ({"lifecycle_phases": ("teardown",)}, "unsupported lifecycle phases: teardown"),
+        (
+            {"lifecycle_phases": ("teardown", "x")},
+            "unsupported lifecycle phases: teardown, x",
+        ),
         ({"components": {}}, "at least one campaign, benchmark, or component"),
         ({"treatment": TreatmentSpec.Config()}, "requires a treatment arm"),
         (
@@ -709,11 +712,11 @@ class Mirror:
         """The field overrides set."""
 
         derived: tuple[str, ...] = ()
-        """``source`` alone, derived at finalize."""
+        """The words of ``source``, derived at finalize."""
 
         @override
         def finalize(self) -> Self:
-            self.derived = (self.source,)
+            self.derived = tuple(self.source.split())
             return super().finalize()
 
     def __init__(self, config: Config) -> None:
@@ -1077,7 +1080,7 @@ class CampaignRunStage(FakeStage):
     ) -> ExecutionResult:
         assert isinstance(self.config, CampaignRunStage.Config)
         assert plan is not None
-        RECORDED_PLANS.append(plan)
+        self.plans.append(plan)
         result = super().execute(eval_run, run_id=run_id, plan=plan)
         return ExecutionResult(
             status="dry_run",
@@ -1089,6 +1092,11 @@ class CampaignRunStage(FakeStage):
             provenance={"p": 1},
             run_id=self.config.run_id or None,
         )
+
+    @override
+    def __init__(self, config: FakeStage.Config) -> None:
+        super().__init__(config)
+        self.plans: list[ExecutionPlan] = []
 
 
 class CandidateRecorder(FakeStage):
@@ -1105,25 +1113,17 @@ class CandidateRecorder(FakeStage):
         plan: ExecutionPlan,
         candidate: Mapping[str, PlainTree],
     ) -> ExecutionResult:
-        RECORDED_PLANS.append(plan)
-        RECORDED_CANDIDATES.append(dict(candidate))
+        self.handed.append((eval_run, run_id, plan, dict(candidate)))
         return self.execute(eval_run, run_id=run_id, plan=plan)
 
-
-RECORDED_PLANS: list[ExecutionPlan] = []
-RECORDED_CANDIDATES: list[dict[str, PlainTree]] = []
-
-
-@pytest.fixture
-def recorded() -> Iterator[None]:
-    RECORDED_PLANS.clear()
-    RECORDED_CANDIDATES.clear()
-    yield
-    RECORDED_PLANS.clear()
-    RECORDED_CANDIDATES.clear()
+    @override
+    def __init__(self, config: FakeStage.Config) -> None:
+        super().__init__(config)
+        self.handed: list[
+            tuple[Evaluation, str, ExecutionPlan, dict[str, PlainTree]]
+        ] = []
 
 
-@pytest.mark.usefixtures("recorded")
 @pytest.mark.parametrize(
     ("with_campaign", "campaign_run", "campaign_name", "manifest_run"),
     [(True, "c-run", "camp", "c-run"), (False, "", "eval", "r")],
@@ -1143,27 +1143,30 @@ def test_a_candidate_stage_receives_the_whole_campaign_manifest(
     campaign = _campaign(tmp_path) if with_campaign else None
     evaluation = _config(campaign=campaign, executor=pipeline).make()
     plan = evaluation.prepare_plan(run_id="r")
+    executor = evaluation.executor
+    assert isinstance(executor, CampaignBenchmarkPipelineExecutor)
+    assert isinstance(executor.campaign, CampaignRunStage)
+    assert isinstance(executor.benchmark, CandidateRecorder)
 
-    result = evaluation.executor.execute(evaluation, run_id="r", plan=plan)
+    result = executor.execute(evaluation, run_id="r", plan=plan)
 
-    assert [plan, plan] == RECORDED_PLANS
-    assert [
-        {
-            "candidate_manifest": {
-                "schema": "rekursiv.candidate_manifest.v1",
-                "evaluation_id": "eval",
-                "run_id": manifest_run,
-                "campaign": campaign_name,
-                "status": "dry_run",
-                "artifacts": {"a": 1},
-                "metrics": {"score": 0.8},
-                "native_ids": {"id": "r"},
-                "native_revisions": {"rev": "r"},
-                "input_digests": {"in": "x"},
-                "provenance": {"p": 1},
-            },
-        },
-    ] == RECORDED_CANDIDATES
+    assert executor.campaign.plans == [plan]
+    manifest: dict[str, PlainTree] = {
+        "schema": "rekursiv.candidate_manifest.v1",
+        "evaluation_id": "eval",
+        "run_id": manifest_run,
+        "campaign": campaign_name,
+        "status": "dry_run",
+        "artifacts": {"a": 1},
+        "metrics": {"score": 0.8},
+        "native_ids": {"id": "r"},
+        "native_revisions": {"rev": "r"},
+        "input_digests": {"in": "x"},
+        "provenance": {"p": 1},
+    }
+    assert executor.benchmark.handed == [
+        (evaluation, "r", plan, {"candidate_manifest": manifest}),
+    ]
     assert (result.status, result.run_id) == ("complete", "r")
 
 
@@ -1363,6 +1366,35 @@ def test_a_failed_campaign_keeps_its_status_when_the_benchmark_runs() -> None:
 
     assert (result.status, result.failure_reason) == ("failed", "c-bad")
     assert len(_recorded(pipeline.benchmark).calls) == 1
+
+
+class RecordingCandidateStage(RecordingStage):
+    """A recording stage that also accepts the campaign's candidate."""
+
+    class Config(Makes["RecordingCandidateStage"], RecordingStage.Config):
+        pass
+
+    def execute_with_candidate(
+        self,
+        eval_run: Evaluation,
+        *,
+        run_id: str,
+        plan: ExecutionPlan,
+        candidate: Mapping[str, PlainTree],
+    ) -> ExecutionResult:
+        del candidate
+        return self.execute(eval_run, run_id=run_id, plan=plan)
+
+
+def test_a_candidate_stage_runs_for_the_evaluation_and_run() -> None:
+    benchmark = RecordingCandidateStage.Config()
+    benchmark.key = "b"
+    evaluation, pipeline = _recording_pipeline(_stage("c"), benchmark)
+    plan = evaluation.prepare_plan(run_id="r")
+
+    pipeline.execute(evaluation, run_id="r", plan=plan)
+
+    assert _recorded(pipeline.benchmark).calls == [(evaluation, "r", plan)]
 
 
 if __name__ == "__main__":
