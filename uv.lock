@@ -1800,8 +1800,8 @@ wheels = [
 
 [[package]]
 name = "rekursiv-ai-typings"
-version = "0.1.34.dev1+g4714a0298"
-source = { git = "https://github.com/rekursiv-ai/typings?branch=main#4714a02989d7c30b2faca06f378a887950d7ac28" }
+version = "0.1.34.dev4+g9210f7a1a"
+source = { git = "https://github.com/rekursiv-ai/typings?branch=main#9210f7a1a6557ac5c5b9db630663b0ba8713f047" }
 
 [[package]]
 name = "rich"

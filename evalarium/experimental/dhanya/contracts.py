@@ -204,12 +204,7 @@ class CommandVerifier:
                 reason=ScoreReason.NO_TESTS_EXECUTED,
                 details=details,
             )
-        return Score(
-            value=1.0,
-            passed=True,
-            reason=ScoreReason.PASSED,
-            details=details,
-        )
+        return Score(value=1.0, passed=True, reason=ScoreReason.PASSED, details=details)
 
 
 class FileArtifactVerifier:
@@ -554,10 +549,7 @@ class RubricJudgeVerifier:
                 details={"error": f"empty_submission:{self._filename}"},
             )
         try:
-            raw_response = self._judge.judge(
-                rubric=self._rubric,
-                submission=submission,
-            )
+            raw_response = self._judge.judge(rubric=self._rubric, submission=submission)
             return _parse_judge_verdict(raw_response, self._pass_threshold)
         except Exception as exc:  # noqa: BLE001 -- Judge failures are instrument errors, not candidate 0.0 scores.
             return Score(

@@ -104,10 +104,7 @@ def test_resource_budget_enforces_limits_and_timeout():
     with pytest.raises(ValueError, match="Invalid positive budget limit"):
         ResourceBudget.Config(limits={"tokens": -1.0}).make()
 
-    budget = ResourceBudget.Config(
-        timeout_seconds=5.0,
-        limits={"tokens": 10.0},
-    ).make()
+    budget = ResourceBudget.Config(timeout_seconds=5.0, limits={"tokens": 10.0}).make()
     with pytest.raises(ValueError, match="empty"):
         budget.charge(1.0, unit="", agent="a")
     with pytest.raises(ValueError, match="non-negative"):
