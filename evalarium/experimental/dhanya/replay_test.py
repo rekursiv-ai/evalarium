@@ -68,11 +68,7 @@ def test_load_sagent_jsonl_extracts_messages_and_tools(tmp_path: Path):
         json.dumps({"py/object": "UserMessage", "content": "Fix normalization drift."}),
         json.dumps({"py/object": "AssistantMessage", "content": "Inspecting norm.py"}),
         json.dumps(
-            {
-                "py/object": "ToolCall",
-                "name": "Read",
-                "arguments": {"path": "norm.py"},
-            },
+            {"py/object": "ToolCall", "name": "Read", "arguments": {"path": "norm.py"}},
         ),
         json.dumps({"py/object": "ToolCall", "arguments": "ls"}),
         json.dumps({"py/object": "ToolMessage", "stdout": ["ok:", 7, "done"]}),
