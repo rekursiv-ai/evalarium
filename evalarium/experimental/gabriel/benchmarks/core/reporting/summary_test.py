@@ -385,9 +385,9 @@ def test_main_help_describes_the_module(
 
     assert raised.value.code == 0
     description = capsys.readouterr().out.split("\n\n")[1]
-    assert " ".join(description.split()).startswith(
-        " ".join(doc.split()) if documented else "positional arguments:",
-    )
+    # Argparse rewraps to the terminal's width, breaking hyphenated words too.
+    expected = doc if documented else "positional arguments:"
+    assert "".join(description.split()).startswith("".join(expected.split()))
 
 
 if __name__ == "__main__":
