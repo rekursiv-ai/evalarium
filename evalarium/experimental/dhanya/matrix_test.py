@@ -209,11 +209,7 @@ def test_matrix_runner_handles_infra_errors_single_arm_and_receipt_errors(
     single_report = (
         MatrixRunner.Config(attempts=1, bootstrap_resamples=20)
         .make()
-        .run_matrix(
-            [infra_task],
-            [t1],
-            base_campaign,
-        )
+        .run_matrix([infra_task], [t1], base_campaign)
     )
     assert single_report.summaries["a"].valid_trials == 0
     assert single_report.summaries["a"].infra_errors == 1
@@ -222,11 +218,7 @@ def test_matrix_runner_handles_infra_errors_single_arm_and_receipt_errors(
     both_infra = (
         MatrixRunner.Config(attempts=1, bootstrap_resamples=20)
         .make()
-        .run_matrix(
-            [infra_task],
-            [t1, t2],
-            base_campaign,
-        )
+        .run_matrix([infra_task], [t1, t2], base_campaign)
     )
     assert both_infra.comparisons == ()
 

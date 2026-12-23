@@ -309,10 +309,7 @@ def _decode_trial_receipt(line: str) -> TrialResult:
             recipient=from_plain(item["recipient"], str),
             content=from_plain(item["content"], str),
         )
-        for item in from_plain(
-            payload.get("messages", []),
-            list[dict[str, PlainTree]],
-        )
+        for item in from_plain(payload.get("messages", []), list[dict[str, PlainTree]])
     )
     raw_prompt = payload.get("prompt_digest")
     prompt_digest = from_plain(raw_prompt, str) if raw_prompt is not None else None

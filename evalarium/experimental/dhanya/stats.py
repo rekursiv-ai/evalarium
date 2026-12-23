@@ -120,9 +120,7 @@ def paired_cluster_diff(
     )
 
 
-def _group_cluster_means(
-    observations: Sequence[tuple[str, float]],
-) -> dict[str, float]:
+def _group_cluster_means(observations: Sequence[tuple[str, float]]) -> dict[str, float]:
     buckets: dict[str, list[float]] = defaultdict(list)
     for cluster_id, value in observations:
         if not math.isfinite(value):
