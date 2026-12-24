@@ -14,6 +14,7 @@ from evalarium.experimental.dhanya.contracts import FileArtifactVerifier
 from evalarium.experimental.dhanya.matrix import (
     MatrixRunner,
     TreatmentSpec,
+    format_matrix_markdown,
     load_trial_receipts,
 )
 from evalarium.experimental.dhanya.models import (
@@ -137,8 +138,10 @@ def test_matrix_runner_sweeps_resumes_and_computes_paired_deltas(tmp_path: Path)
     )
     assert len(report.results) == 8
     assert report.summaries["baseline"].pass_rate == 0.0
+    assert report.summaries["baseline"].pass_pow_k == {"pass^1": 0.0, "pass^2": 0.0}
     assert report.summaries["with_skill"].pass_rate == 1.0
     assert report.summaries["with_skill"].pass_at_k == {"pass@1": 1.0, "pass@2": 1.0}
+    assert report.summaries["with_skill"].pass_pow_k == {"pass^1": 1.0, "pass^2": 1.0}
     assert report.summaries["with_skill"].total_usage == {"tokens": 40.0}
     assert len(report.comparisons) == 1
     comp = report.comparisons[0]
@@ -325,6 +328,170 @@ def test_matrix_runner_handles_infra_errors_single_arm_and_receipt_errors(
     assert (
         disjoint_other_seed.comparisons[0].pass_rate_diff != mixed_comp.pass_rate_diff
     )
+
+
+def test_matrix_runner_parallel_circuit_breaker_and_markdown(tmp_path: Path):
+    with pytest.raises(ValueError, match="max_concurrency"):
+        MatrixRunner.Config(max_concurrency=0).make()
+    with pytest.raises(ValueError, match="max_consecutive_infra_errors"):
+        MatrixRunner.Config(max_consecutive_infra_errors=0).make()
+
+    tasks = [
+        TaskSpec.Config(
+            name=f"task_{idx}",
+            verifier=FileArtifactVerifier.Config(filename="reward.txt"),
+        ).make()
+        for idx in range(3)
+    ]
+    base_campaign = Campaign.Config()
+    base_campaign.switchboard = MessageBus.Config(peers=("coder", "peer"))
+    base_campaign.agents["coder"] = _SkillAwareAgent.Config()
+
+    baseline = TreatmentSpec.Config(name="baseline").make()
+    with_skill = TreatmentSpec.Config(
+        name="with_skill",
+        skills={"helper": "verify invariant"},
+    ).make()
+
+    checkpoint = tmp_path / "parallel.jsonl"
+    parallel_report = (
+        MatrixRunner.Config(
+            attempts=2,
+            pass_k_values=(1, 2),
+            max_concurrency=3,
+            bootstrap_resamples=50,
+            bootstrap_seed=5,
+        )
+        .make()
+        .run_matrix(
+            tasks,
+            [baseline, with_skill],
+            base_campaign,
+            checkpoint_path=checkpoint,
+        )
+    )
+    assert len(parallel_report.results) == 12
+    assert len(load_trial_receipts(checkpoint)) == 12
+    expected_keys = [
+        (task.name, arm.name, attempt)
+        for arm in (baseline, with_skill)
+        for task in tasks
+        for attempt in range(2)
+    ]
+    actual_keys = [
+        (item.task_name, item.treatment_name, item.attempt)
+        for item in parallel_report.results
+    ]
+    assert actual_keys == expected_keys
+    assert parallel_report.summaries["baseline"].pass_pow_k == {
+        "pass^1": 0.0,
+        "pass^2": 0.0,
+    }
+    assert parallel_report.summaries["with_skill"].pass_pow_k == {
+        "pass^1": 1.0,
+        "pass^2": 1.0,
+    }
+
+    markdown = format_matrix_markdown(parallel_report)
+    assert (
+        "| Treatment | Valid / Total | Pass Rate | pass@k | pass^k | Mean Score (95% CI) |"
+        in markdown
+    )
+    assert (
+        "| baseline | 6/6 | 0.0% | pass@1=0.000, pass@2=0.000 | pass^1=0.000, pass^2=0.000 |"
+        in markdown
+    )
+    assert (
+        "| with_skill | 6/6 | 100.0% | pass@1=1.000, pass@2=1.000 | pass^1=1.000, pass^2=1.000 |"
+        in markdown
+    )
+    assert "### Paired Comparisons" in markdown
+    assert (
+        "| with_skill vs baseline | 3 | +1.000 [+1.000, +1.000] | +100.0% [+100.0%, +100.0%] |"
+        in markdown
+    )
+
+    # Sequential circuit breaker halts after 2 consecutive infra errors and resets on valid trials.
+    infra_tasks = [
+        TaskSpec.Config(name=f"infra_{idx}", verifier=_InfraVerifier.Config()).make()
+        for idx in range(4)
+    ]
+    seq_halt = (
+        MatrixRunner.Config(
+            attempts=1,
+            max_concurrency=1,
+            max_consecutive_infra_errors=2,
+            bootstrap_resamples=20,
+        )
+        .make()
+        .run_matrix(infra_tasks, [baseline], base_campaign)
+    )
+    assert len(seq_halt.results) == 2
+    assert seq_halt.summaries["baseline"].valid_trials == 0
+    assert seq_halt.summaries["baseline"].infra_errors == 2
+    assert seq_halt.summaries["baseline"].pass_pow_k == {}
+
+    infra_markdown = format_matrix_markdown(seq_halt)
+    assert "| baseline | 0/2 | n/a | n/a | n/a | n/a |" in infra_markdown
+    assert "### Paired Comparisons" not in infra_markdown
+
+    # Valid trial between infra errors resets the consecutive counter.
+    mixed_tasks = [
+        TaskSpec.Config(name="i1", verifier=_InfraVerifier.Config()).make(),
+        TaskSpec.Config(
+            name="ok",
+            verifier=FileArtifactVerifier.Config(filename="reward.txt"),
+        ).make(),
+        TaskSpec.Config(name="i2", verifier=_InfraVerifier.Config()).make(),
+    ]
+    reset_report = (
+        MatrixRunner.Config(
+            attempts=1,
+            max_concurrency=1,
+            max_consecutive_infra_errors=2,
+            bootstrap_resamples=20,
+        )
+        .make()
+        .run_matrix(mixed_tasks, [with_skill], base_campaign)
+    )
+    assert len(reset_report.results) == 3
+    assert reset_report.summaries["with_skill"].valid_trials == 1
+    assert reset_report.summaries["with_skill"].infra_errors == 2
+
+    # Parallel circuit breaker halts remaining queued cells without crashing.
+    par_halt = (
+        MatrixRunner.Config(
+            attempts=1,
+            max_concurrency=2,
+            max_consecutive_infra_errors=1,
+            bootstrap_resamples=20,
+        )
+        .make()
+        .run_matrix(
+            [
+                TaskSpec.Config(
+                    name=f"p_infra_{idx}",
+                    verifier=_InfraVerifier.Config(),
+                ).make()
+                for idx in range(6)
+            ],
+            [baseline],
+            base_campaign,
+            checkpoint_path=tmp_path / "par_halt.jsonl",
+        )
+    )
+    assert 1 <= len(par_halt.results) < 6
+    assert len(load_trial_receipts(tmp_path / "par_halt.jsonl")) == len(
+        par_halt.results,
+    )
+
+    # Parallel mode without checkpoint_path runs cleanly too.
+    no_ckpt = (
+        MatrixRunner.Config(attempts=1, max_concurrency=2, bootstrap_resamples=20)
+        .make()
+        .run_matrix(tasks[:2], [with_skill], base_campaign)
+    )
+    assert len(no_ckpt.results) == 2
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ __all__ = [
     "cluster_bootstrap_ci",
     "paired_cluster_diff",
     "pass_at_k",
+    "pass_pow_k",
 ]
 
 
@@ -53,6 +54,28 @@ def pass_at_k(n: int, c: int, k: int) -> float:
     if n - c < k:
         return 1.0
     return 1.0 - (math.comb(n - c, k) / math.comb(n, k))
+
+
+def pass_pow_k(n: int, c: int, k: int) -> float:
+    """Compute the ``pass^k = (c / n) ** k`` consistency estimator.
+
+    Measures the probability that all ``k`` independent attempts succeed
+    (contrasting with ``pass_at_k``, which measures at least one success).
+
+    Args:
+        n: Total number of attempts evaluated for the task.
+        c: Number of passing attempts among ``n``.
+        k: Target consecutive-success count ``1 <= k <= n``.
+
+    Returns:
+        probability: Estimated ``pass^k`` reliability in ``[0.0, 1.0]``.
+
+    """
+    if n < 1 or k < 1 or k > n:
+        raise ValueError(f"Expected 1 <= k <= n, got n={n}, k={k}.")
+    if c < 0 or c > n:
+        raise ValueError(f"Expected 0 <= c <= n, got c={c}, n={n}.")
+    return float((c / n) ** k)
 
 
 def cluster_bootstrap_ci(

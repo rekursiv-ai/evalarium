@@ -17,6 +17,7 @@ from evalarium.experimental.dhanya.contracts import (
     DirectorySetup,
     FileArtifactVerifier,
     RubricJudgeVerifier,
+    parse_judge_verdict,
     render_judge_prompt,
 )
 from evalarium.experimental.dhanya.models import Score, ScoreReason
@@ -402,6 +403,9 @@ def test_rubric_judge_verifier_validates_scores_and_isolates_judge_errors(
     assert bad_fence.verify(working_dir=work, artifact_dir=artifacts).reason is (
         ScoreReason.VERIFIER_FAILED
     )
+
+    assert parse_judge_verdict('{"score": 0.5}').passed is True
+    assert parse_judge_verdict('{"score": 0.49}').passed is False
 
 
 def test_command_judge_backend_and_render_judge_prompt(tmp_path: Path):

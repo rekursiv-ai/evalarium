@@ -8,19 +8,34 @@ from evalarium.experimental.dhanya.stats import (
     cluster_bootstrap_ci,
     paired_cluster_diff,
     pass_at_k,
+    pass_pow_k,
 )
 
 
-def test_pass_at_k_exact_and_validation():
+def test_pass_at_k_and_pass_pow_k_exact_and_validation():
     assert pass_at_k(5, 0, 1) == 0.0
     assert pass_at_k(5, 5, 1) == 1.0
     assert pass_at_k(5, 3, 3) == 1.0
     assert math.isclose(pass_at_k(4, 2, 2), 5.0 / 6.0)
 
-    with pytest.raises(ValueError, match="1 <= k <= n"):
-        pass_at_k(2, 1, 3)
-    with pytest.raises(ValueError, match="0 <= c <= n"):
-        pass_at_k(2, 3, 1)
+    assert pass_pow_k(5, 0, 1) == 0.0
+    assert pass_pow_k(5, 5, 5) == 1.0
+    assert math.isclose(pass_pow_k(4, 2, 1), 0.5)
+    assert math.isclose(pass_pow_k(4, 2, 2), 0.25)
+    assert math.isclose(pass_pow_k(4, 2, 3), 0.125)
+    assert math.isclose(pass_pow_k(1, 1, 1), 1.0)
+
+    for fn in (pass_at_k, pass_pow_k):
+        with pytest.raises(ValueError, match="1 <= k <= n"):
+            fn(0, 0, 1)
+        with pytest.raises(ValueError, match="1 <= k <= n"):
+            fn(2, 1, 0)
+        with pytest.raises(ValueError, match="1 <= k <= n"):
+            fn(2, 1, 3)
+        with pytest.raises(ValueError, match="0 <= c <= n"):
+            fn(2, -1, 1)
+        with pytest.raises(ValueError, match="0 <= c <= n"):
+            fn(2, 3, 1)
 
 
 def test_cluster_bootstrap_ci_and_paired_diff():

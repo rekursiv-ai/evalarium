@@ -1,7 +1,16 @@
-"""Local task, verifier, treatment-matrix, and session-replay evaluation core."""
+"""Local task, verifier, auditing, matrix, replay, and skill-optimization eval core."""
 
 from __future__ import annotations
 
+from evalarium.experimental.dhanya.auditing import (
+    CalibrationExample,
+    CalibrationReport,
+    RubricNode,
+    RubricTreeVerifier,
+    TrajectoryVerifier,
+    WorkspaceDiffVerifier,
+    calibrate_judge,
+)
 from evalarium.experimental.dhanya.contracts import (
     CommandJudgeBackend,
     CommandVerifier,
@@ -12,6 +21,7 @@ from evalarium.experimental.dhanya.contracts import (
     RubricJudgeVerifier,
     Verifier,
     WorkspaceSetup,
+    parse_judge_verdict,
     render_judge_prompt,
 )
 from evalarium.experimental.dhanya.matrix import (
@@ -20,6 +30,7 @@ from evalarium.experimental.dhanya.matrix import (
     PairedComparison,
     TreatmentSpec,
     TreatmentSummary,
+    format_matrix_markdown,
     load_trial_receipts,
 )
 from evalarium.experimental.dhanya.models import (
@@ -32,6 +43,16 @@ from evalarium.experimental.dhanya.models import (
     append_trial_receipt,
     sha256_resource,
     sha256_text,
+)
+from evalarium.experimental.dhanya.optimizer import (
+    CandidateRecord,
+    CommandProposalBackend,
+    OptimizationReport,
+    SkillOptimizer,
+    SkillProposalBackend,
+    compute_pareto_frontier,
+    extract_failure_diagnostics,
+    render_skill_proposal_prompt,
 )
 from evalarium.experimental.dhanya.replay import (
     SessionEvent,
@@ -56,14 +77,19 @@ from evalarium.experimental.dhanya.stats import (
     cluster_bootstrap_ci,
     paired_cluster_diff,
     pass_at_k,
+    pass_pow_k,
 )
 from evalarium.experimental.dhanya.trial import TaskSpec, TrialRunner
 
 
 __all__ = [
     "BootstrapInterval",
+    "CalibrationExample",
+    "CalibrationReport",
+    "CandidateRecord",
     "CommandAgent",
     "CommandJudgeBackend",
+    "CommandProposalBackend",
     "CommandVerifier",
     "CompositeVerifier",
     "DirectorySetup",
@@ -74,15 +100,21 @@ __all__ = [
     "MatrixRunner",
     "MessageBus",
     "MessageRecord",
+    "OptimizationReport",
     "PairedComparison",
     "ResourceBudget",
     "RubricJudgeVerifier",
+    "RubricNode",
+    "RubricTreeVerifier",
     "Score",
     "ScoreReason",
     "SessionEvent",
     "SessionTranscript",
+    "SkillOptimizer",
+    "SkillProposalBackend",
     "SubprocessShell",
     "TaskSpec",
+    "TrajectoryVerifier",
     "TreatmentSpec",
     "TreatmentSummary",
     "TrialResult",
@@ -90,19 +122,27 @@ __all__ = [
     "TrialStatus",
     "Validity",
     "Verifier",
+    "WorkspaceDiffVerifier",
     "WorkspaceSetup",
     "append_trial_receipt",
+    "calibrate_judge",
     "cluster_bootstrap_ci",
+    "compute_pareto_frontier",
+    "extract_failure_diagnostics",
+    "format_matrix_markdown",
     "load_sagent_jsonl",
     "load_session",
     "load_trackinizer_json",
     "load_trial_receipts",
     "paired_cluster_diff",
+    "parse_judge_verdict",
     "pass_at_k",
+    "pass_pow_k",
     "regrade_trial_result",
     "regrade_workspace",
     "render_agent_prompt",
     "render_judge_prompt",
+    "render_skill_proposal_prompt",
     "session_to_task_spec",
     "sha256_resource",
     "sha256_text",

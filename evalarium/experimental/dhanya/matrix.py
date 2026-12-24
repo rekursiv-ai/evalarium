@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+import threading
 
 from configgle import Fig, Makeable, apply_overrides
 from treekle import PlainTree, from_plain, json_loads, to_plain
@@ -18,12 +21,14 @@ from evalarium.experimental.dhanya.models import (
     TrialResult,
     TrialStatus,
     Validity,
+    append_trial_receipt,
 )
 from evalarium.experimental.dhanya.stats import (
     BootstrapInterval,
     cluster_bootstrap_ci,
     paired_cluster_diff,
     pass_at_k,
+    pass_pow_k,
 )
 from evalarium.experimental.dhanya.trial import TaskSpec, TrialRunner
 
@@ -40,6 +45,7 @@ __all__ = [
     "PairedComparison",
     "TreatmentSpec",
     "TreatmentSummary",
+    "format_matrix_markdown",
     "load_trial_receipts",
 ]
 
@@ -114,7 +120,7 @@ class TreatmentSpec:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TreatmentSummary:
-    """Aggregate pass rate, score CI, pass@k, and resource usage for one arm."""
+    """Aggregate pass rate, score CI, pass@k, pass^k, and usage for one arm."""
 
     treatment_name: str
     total_trials: int
@@ -124,6 +130,7 @@ class TreatmentSummary:
     mean_score: float | None
     score_ci: BootstrapInterval | None
     pass_at_k: Mapping[str, float] = field(default_factory=dict[str, float])
+    pass_pow_k: Mapping[str, float] = field(default_factory=dict[str, float])
     total_usage: Mapping[str, float] = field(default_factory=dict[str, float])
 
 
@@ -197,6 +204,12 @@ class MatrixRunner:
         bootstrap_seed: int = 0
         """Deterministic seed for bootstrap resampling."""
 
+        max_concurrency: int = 1
+        """Maximum concurrent trial workers (``1`` runs sequentially)."""
+
+        max_consecutive_infra_errors: int | None = None
+        """Optional circuit breaker halting dispatch after N consecutive infra errors."""
+
         runner: Makeable[TrialRunner] = field(default_factory=TrialRunner.Config)
         """Underlying single-trial runner."""
 
@@ -205,11 +218,20 @@ class MatrixRunner:
             raise ValueError("MatrixRunner requires attempts >= 1.")
         if any(k < 1 for k in config.pass_k_values):
             raise ValueError("pass_k_values must all be positive integers.")
+        if config.max_concurrency < 1:
+            raise ValueError("max_concurrency must be >= 1.")
+        if (
+            config.max_consecutive_infra_errors is not None
+            and config.max_consecutive_infra_errors < 1
+        ):
+            raise ValueError("max_consecutive_infra_errors must be >= 1 when set.")
         self._attempts = config.attempts
         self._pass_k_values = tuple(sorted(set(config.pass_k_values)))
         self._baseline_treatment = config.baseline_treatment
         self._resamples = config.bootstrap_resamples
         self._seed = config.bootstrap_seed
+        self._max_concurrency = config.max_concurrency
+        self._max_consecutive_infra_errors = config.max_consecutive_infra_errors
         self._runner = config.runner.make()
 
     def run_matrix(
@@ -243,26 +265,30 @@ class MatrixRunner:
             for item in load_trial_receipts(checkpoint_path):
                 cached[(item.task_name, item.treatment_name, item.attempt)] = item
 
+        cells: list[tuple[TaskSpec, TreatmentSpec, Campaign.Config, int]] = [
+            (task, treatment, treatment_campaign, attempt)
+            for treatment in treatments
+            for treatment_campaign in (treatment.apply_to(base_campaign),)
+            for task in tasks
+            for attempt in range(self._attempts)
+        ]
+
+        pending = [
+            cell
+            for cell in cells
+            if (cell[0].name, cell[1].name, cell[3]) not in cached
+        ]
+        if pending:
+            self._execute_pending(pending, cached, checkpoint_path=checkpoint_path)
+
         ordered_results: list[TrialResult] = []
         by_treatment: dict[str, list[TrialResult]] = defaultdict(list)
-
-        for treatment in treatments:
-            treatment_campaign = treatment.apply_to(base_campaign)
-            for task in tasks:
-                for attempt in range(self._attempts):
-                    key = (task.name, treatment.name, attempt)
-                    result = cached.get(key)
-                    if result is None:
-                        result = self._runner.run_task(
-                            task,
-                            treatment_campaign,
-                            treatment_name=treatment.name,
-                            attempt=attempt,
-                            receipt_path=checkpoint_path,
-                        )
-                        cached[key] = result
-                    ordered_results.append(result)
-                    by_treatment[treatment.name].append(result)
+        for task, treatment, _, attempt in cells:
+            key = (task.name, treatment.name, attempt)
+            result = cached.get(key)
+            if result is not None:
+                ordered_results.append(result)
+                by_treatment[treatment.name].append(result)
 
         summaries = {
             treatment.name: _summarize_treatment(
@@ -286,6 +312,127 @@ class MatrixRunner:
             summaries=summaries,
             comparisons=comparisons,
         )
+
+    def _execute_pending(
+        self,
+        pending: Sequence[tuple[TaskSpec, TreatmentSpec, Campaign.Config, int]],
+        cached: dict[tuple[str, str, int], TrialResult],
+        *,
+        checkpoint_path: Path | None,
+    ) -> None:
+        limit = self._max_consecutive_infra_errors
+        if self._max_concurrency == 1:
+            consecutive_infra = 0
+            for task, treatment, treatment_campaign, attempt in pending:
+                if limit is not None and consecutive_infra >= limit:
+                    break
+                result = self._runner.run_task(
+                    task,
+                    treatment_campaign,
+                    treatment_name=treatment.name,
+                    attempt=attempt,
+                    receipt_path=checkpoint_path,
+                )
+                cached[(task.name, treatment.name, attempt)] = result
+                consecutive_infra = 0 if result.counted else consecutive_infra + 1
+            return
+
+        lock = threading.Lock()
+        stop_event = threading.Event()
+        consecutive_infra = 0
+
+        def _worker(
+            cell: tuple[TaskSpec, TreatmentSpec, Campaign.Config, int],
+        ) -> None:
+            nonlocal consecutive_infra
+            if stop_event.is_set():
+                return
+            task, treatment, treatment_campaign, attempt = cell
+            result = self._runner.run_task(
+                task,
+                treatment_campaign,
+                treatment_name=treatment.name,
+                attempt=attempt,
+                receipt_path=None,
+            )
+            with lock:
+                if checkpoint_path is not None:
+                    append_trial_receipt(checkpoint_path, result)
+                cached[(task.name, treatment.name, attempt)] = result
+                consecutive_infra = 0 if result.counted else consecutive_infra + 1
+                if limit is not None and consecutive_infra >= limit:
+                    stop_event.set()
+
+        with ThreadPoolExecutor(max_workers=self._max_concurrency) as pool:
+            futures = [pool.submit(_worker, cell) for cell in pending]
+            for future in futures:
+                future.result()
+
+
+def format_matrix_markdown(report: MatrixReport) -> str:
+    """Render a ``MatrixReport`` into a compact Markdown summary table.
+
+    Args:
+        report: Completed matrix report containing arm summaries and optional deltas.
+
+    Returns:
+        markdown: GitHub-flavored Markdown report of per-arm metrics and paired deltas.
+
+    """
+    lines = [
+        "| Treatment | Valid / Total | Pass Rate | pass@k | pass^k | Mean Score (95% CI) |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for summary in report.summaries.values():
+        pass_rate_str = (
+            f"{summary.pass_rate * 100.0:.1f}%"
+            if summary.pass_rate is not None
+            else "n/a"
+        )
+        pass_at_str = (
+            ", ".join(f"{k}={v:.3f}" for k, v in summary.pass_at_k.items())
+            if summary.pass_at_k
+            else "n/a"
+        )
+        pass_pow_str = (
+            ", ".join(f"{k}={v:.3f}" for k, v in summary.pass_pow_k.items())
+            if summary.pass_pow_k
+            else "n/a"
+        )
+        score_str = (
+            f"{summary.score_ci.mean:.3f} "
+            f"[{summary.score_ci.ci_low:.3f}, {summary.score_ci.ci_high:.3f}]"
+            if summary.score_ci is not None
+            else "n/a"
+        )
+        lines.append(
+            f"| {summary.treatment_name} | {summary.valid_trials}/{summary.total_trials} "
+            f"| {pass_rate_str} | {pass_at_str} | {pass_pow_str} | {score_str} |",
+        )
+    if report.comparisons:
+        lines.extend(
+            [
+                "",
+                "### Paired Comparisons",
+                "| Comparison | Shared Tasks | Score Delta (95% CI) | Pass Rate Delta (95% CI) |",
+                "| --- | --- | --- | --- |",
+            ],
+        )
+        for comp in report.comparisons:
+            score_delta = (
+                f"{comp.score_diff.mean:+.3f} "
+                f"[{comp.score_diff.ci_low:+.3f}, {comp.score_diff.ci_high:+.3f}]"
+            )
+            pass_delta = (
+                f"{comp.pass_rate_diff.mean * 100.0:+.1f}% "
+                f"[{comp.pass_rate_diff.ci_low * 100.0:+.1f}%, "
+                f"{comp.pass_rate_diff.ci_high * 100.0:+.1f}%]"
+            )
+            lines.append(
+                f"| {comp.treatment_name} vs {comp.baseline_name} "
+                f"| {comp.shared_tasks} | {score_delta} | {pass_delta} |",
+            )
+    return "\n".join(lines)
 
 
 def _decode_trial_receipt(line: str) -> TrialResult:
@@ -360,6 +507,7 @@ def _summarize_treatment(
             mean_score=None,
             score_ci=None,
             pass_at_k={},
+            pass_pow_k={},
             total_usage=dict(usage),
         )
     score_obs = [(trial.task_name, trial.score.value) for trial in valid]
@@ -370,11 +518,15 @@ def _summarize_treatment(
     for trial in valid:
         by_task[trial.task_name].append(trial.score.passed)
     pass_k_map: dict[str, float] = {}
+    pass_pow_map: dict[str, float] = {}
     for k in pass_k_values:
         eligible = [outcomes for outcomes in by_task.values() if len(outcomes) >= k]
         if eligible:
             pass_k_map[f"pass@{k}"] = sum(
                 pass_at_k(len(outcomes), sum(outcomes), k) for outcomes in eligible
+            ) / len(eligible)
+            pass_pow_map[f"pass^{k}"] = sum(
+                pass_pow_k(len(outcomes), sum(outcomes), k) for outcomes in eligible
             ) / len(eligible)
 
     return TreatmentSummary(
@@ -386,6 +538,7 @@ def _summarize_treatment(
         mean_score=score_ci.mean,
         score_ci=score_ci,
         pass_at_k=pass_k_map,
+        pass_pow_k=pass_pow_map,
         total_usage=dict(usage),
     )
 

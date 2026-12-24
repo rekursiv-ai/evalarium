@@ -33,6 +33,7 @@ __all__ = [
     "RubricJudgeVerifier",
     "Verifier",
     "WorkspaceSetup",
+    "parse_judge_verdict",
     "render_judge_prompt",
 ]
 
@@ -550,7 +551,10 @@ class RubricJudgeVerifier:
             )
         try:
             raw_response = self._judge.judge(rubric=self._rubric, submission=submission)
-            return _parse_judge_verdict(raw_response, self._pass_threshold)
+            return parse_judge_verdict(
+                raw_response,
+                pass_threshold=self._pass_threshold,
+            )
         except Exception as exc:  # noqa: BLE001 -- Judge failures are instrument errors, not candidate 0.0 scores.
             return Score(
                 value=math.nan,
@@ -558,6 +562,37 @@ class RubricJudgeVerifier:
                 reason=ScoreReason.VERIFIER_FAILED,
                 details={"error": f"{type(exc).__name__}: {exc}"},
             )
+
+
+def parse_judge_verdict(raw_json: str, *, pass_threshold: float = 0.5) -> Score:
+    """Parse strict judge JSON text into a ``Score``, failing closed on bad output.
+
+    Args:
+        raw_json: Raw JSON (optionally Markdown-fenced) returned by a judge backend.
+        pass_threshold: Fallback threshold when the JSON omits boolean ``passed``.
+
+    Returns:
+        score: Validated ``Score`` with extracted numeric value, pass flag, and rationale.
+
+    """
+    parsed = json_loads(_strip_json_fences(raw_json))
+    if not isinstance(parsed, dict):
+        raise TypeError("Judge response must be a JSON object.")
+    score_value = _extract_finite_number(parsed, "score")
+    raw_passed = parsed.get("passed")
+    passed = (
+        raw_passed if isinstance(raw_passed, bool) else score_value >= pass_threshold
+    )
+    explanation = parsed.get("explanation")
+    details: dict[str, PlainTree] = {
+        "explanation": explanation if isinstance(explanation, str) else "",
+    }
+    return Score(
+        value=score_value,
+        passed=passed,
+        reason=ScoreReason.PASSED if passed else ScoreReason.FAILED,
+        details=details,
+    )
 
 
 def _copy_workspace_for_verification(
@@ -604,25 +639,3 @@ def _strip_json_fences(raw: str) -> str:
         if len(lines) >= 2:
             return "\n".join(lines[1:-1]).strip()
     return text
-
-
-def _parse_judge_verdict(raw_json: str, pass_threshold: float) -> Score:
-    """Parse strict judge JSON into a Score, failing closed on bad output."""
-    parsed = json_loads(_strip_json_fences(raw_json))
-    if not isinstance(parsed, dict):
-        raise TypeError("Judge response must be a JSON object.")
-    score_value = _extract_finite_number(parsed, "score")
-    raw_passed = parsed.get("passed")
-    passed = (
-        raw_passed if isinstance(raw_passed, bool) else score_value >= pass_threshold
-    )
-    explanation = parsed.get("explanation")
-    details: dict[str, PlainTree] = {
-        "explanation": explanation if isinstance(explanation, str) else "",
-    }
-    return Score(
-        value=score_value,
-        passed=passed,
-        reason=ScoreReason.PASSED if passed else ScoreReason.FAILED,
-        details=details,
-    )
