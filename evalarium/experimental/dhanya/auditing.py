@@ -109,10 +109,7 @@ class RubricNode:
         saw_infra_error = False
 
         for child in self._children:
-            score = child.evaluate(
-                working_dir=working_dir,
-                artifact_dir=artifact_dir,
-            )
+            score = child.evaluate(working_dir=working_dir, artifact_dir=artifact_dir)
             child_details[child.name] = _serialize_node_score(child, score)
             if score.reason is ScoreReason.VERIFIER_FAILED:
                 saw_infra_error = True
@@ -417,9 +414,7 @@ class TrajectoryVerifier:
             if name not in tool_counts
         )
         if self._max_streak is not None and max_streak > self._max_streak:
-            violations.append(
-                f"tool_loop_exceeded:{max_streak}>{self._max_streak}",
-            )
+            violations.append(f"tool_loop_exceeded:{max_streak}>{self._max_streak}")
         for raw_pattern, compiled in self._patterns:
             if compiled.search(combined_text) is None:
                 violations.append(f"missing_pattern:{raw_pattern}")

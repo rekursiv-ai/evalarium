@@ -335,10 +335,7 @@ def test_prompt_command_proposer_diagnostics_and_pareto(
 
 def test_skill_optimizer_train_val_gates_dedup_errors_and_lineage(tmp_path: Path):
     with pytest.raises(ValueError, match="skill_key"):
-        SkillOptimizer.Config(
-            skill_key=" ",
-            proposer=_SequenceProposer.Config(),
-        ).make()
+        SkillOptimizer.Config(skill_key=" ", proposer=_SequenceProposer.Config()).make()
     with pytest.raises(ValueError, match="rounds"):
         SkillOptimizer.Config(rounds=0, proposer=_SequenceProposer.Config()).make()
     with pytest.raises(ValueError, match="min_train_gain"):
@@ -591,9 +588,7 @@ def test_skill_optimizer_train_val_gates_dedup_errors_and_lineage(tmp_path: Path
     broken_train = [
         TaskSpec.Config(name="bt", verifier=_BrokenVerifier.Config()).make(),
     ]
-    broken_val = [
-        TaskSpec.Config(name="bv", verifier=_BrokenVerifier.Config()).make(),
-    ]
+    broken_val = [TaskSpec.Config(name="bv", verifier=_BrokenVerifier.Config()).make()]
     broken_opt = SkillOptimizer.Config(
         skill_key="solver",
         rounds=1,

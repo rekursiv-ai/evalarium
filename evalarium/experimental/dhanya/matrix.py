@@ -341,9 +341,7 @@ class MatrixRunner:
         stop_event = threading.Event()
         consecutive_infra = 0
 
-        def _worker(
-            cell: tuple[TaskSpec, TreatmentSpec, Campaign.Config, int],
-        ) -> None:
+        def _worker(cell: tuple[TaskSpec, TreatmentSpec, Campaign.Config, int]) -> None:
             nonlocal consecutive_infra
             if stop_event.is_set():
                 return

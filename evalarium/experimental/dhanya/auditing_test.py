@@ -289,15 +289,10 @@ def test_workspace_diff_verifier_detects_scope_deletions_and_caps(tmp_path: Path
     with pytest.raises(ValueError, match="baseline_dir"):
         WorkspaceDiffVerifier.Config().make()
     with pytest.raises(ValueError, match="max_changed_files"):
-        WorkspaceDiffVerifier.Config(
-            baseline_dir=tmp_path,
-            max_changed_files=-1,
-        ).make()
+        WorkspaceDiffVerifier.Config(baseline_dir=tmp_path, max_changed_files=-1).make()
 
     missing_dir = tmp_path / "does_not_exist"
-    missing_base = WorkspaceDiffVerifier.Config(
-        baseline_dir=missing_dir,
-    ).make()
+    missing_base = WorkspaceDiffVerifier.Config(baseline_dir=missing_dir).make()
     missing_score = missing_base.verify(working_dir=tmp_path, artifact_dir=tmp_path)
     assert missing_score.reason is ScoreReason.VERIFIER_FAILED
     assert missing_score.passed is False
@@ -525,12 +520,7 @@ def test_calibrate_judge_metrics_kappa_errors_and_degenerate_cases():
     assert math.isclose(asym.cohens_kappa or 0.0, 0.5)
 
     # Perfect agreement on mixed set -> kappa = 1.0.
-    perfect_judge = _MapJudge(
-        {
-            "s1": '{"score": 0.8}',
-            "s4": '{"score": 0.2}',
-        },
-    )
+    perfect_judge = _MapJudge({"s1": '{"score": 0.8}', "s4": '{"score": 0.2}'})
     perfect = calibrate_judge(
         judge=perfect_judge,
         rubric=rubric,
