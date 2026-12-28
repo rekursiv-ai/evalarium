@@ -203,9 +203,4 @@ def required_native_skills(names: tuple[str, ...]) -> tuple[NativeSkill, ...]:
     return tuple(native_skill(name) for name in wanted)
 
 
-__all__ = [
-    "NATIVE_SKILLS",
-    "NativeSkill",
-    "native_skill",
-    "required_native_skills",
-]
+__all__ = ["NATIVE_SKILLS", "NativeSkill", "native_skill", "required_native_skills"]

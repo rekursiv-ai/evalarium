@@ -235,46 +235,21 @@ _INVALID: list[tuple[Callable[[], object], str]] = [
         lambda: ResolvedBenchmark(name="b", objective=" "),
         "benchmark name and objective",
     ),
+    (lambda: ResolvedBenchmark(name="b", objective="o", repo="r"), "declared together"),
     (
-        lambda: ResolvedBenchmark(
-            name="b",
-            objective="o",
-            repo="r",
-        ),
-        "declared together",
-    ),
-    (
-        lambda: ResolvedBenchmark(
-            name="b",
-            objective="o",
-            repo=" ",
-            topic="t",
-        ),
+        lambda: ResolvedBenchmark(name="b", objective="o", repo=" ", topic="t"),
         "repo and topic must not be empty",
     ),
     (
-        lambda: ResolvedBenchmark(
-            name="b",
-            objective="o",
-            repo="r",
-            topic=" ",
-        ),
+        lambda: ResolvedBenchmark(name="b", objective="o", repo="r", topic=" "),
         "repo and topic must not be empty",
     ),
     (
-        lambda: ResolvedBenchmark(
-            name="b",
-            objective="o",
-            schema="v2",
-        ),
+        lambda: ResolvedBenchmark(name="b", objective="o", schema="v2"),
         "unsupported benchmark schema: v2",
     ),
     (
-        lambda: ResolvedBenchmark(
-            name="b",
-            objective="o",
-            aggregation=" ",
-        ),
+        lambda: ResolvedBenchmark(name="b", objective="o", aggregation=" "),
         "aggregation must not",
     ),
     (

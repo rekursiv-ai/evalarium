@@ -8,9 +8,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from evalarium.experimental.gabriel.shared.prompts.definition.prompt import (
-        Prompt,
-    )
+    from evalarium.experimental.gabriel.shared.prompts.definition.prompt import Prompt
 
 
 def render_prompts(*prompts: Prompt | None) -> tuple[str, tuple[Path, ...]]:

@@ -169,10 +169,7 @@ class BenchmarkRunExecutor:
             prepared_run.output_dir / f"benchmark_{definition.name}.json",
         )
 
-    def _benchmarks(
-        self,
-        prepared_run: PreparedRun,
-    ) -> tuple[Benchmark, ...]:
+    def _benchmarks(self, prepared_run: PreparedRun) -> tuple[Benchmark, ...]:
         """Return the catalog benchmarks this executor should run."""
         if not prepared_run.benchmarks:
             raise ValueError(
@@ -225,9 +222,7 @@ def _selected_cases(
     )
     wanted = set(selected_cases)
     return {
-        identity: _LoadedCases(
-            tuple(case for case in cases if case.case_id in wanted),
-        )
+        identity: _LoadedCases(tuple(case for case in cases if case.case_id in wanted))
         for identity, cases in loaded.items()
     }
 

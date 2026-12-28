@@ -59,10 +59,7 @@ def test_restore_adds_the_logical_restore_capability(tmp_path: Path) -> None:
         ({"readiness_kind": " "}, "readiness_kind"),
     ],
 )
-def test_trackinizer_is_checked(
-    change: dict[str, object],
-    message: str,
-) -> None:
+def test_trackinizer_is_checked(change: dict[str, object], message: str) -> None:
     config = Trackinizer.Config()
     for name, value in change.items():
         setattr(config, name, value)

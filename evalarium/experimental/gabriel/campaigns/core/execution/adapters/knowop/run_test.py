@@ -169,12 +169,7 @@ def test_session_ended_handles_empty_and_unreadable_journals(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def empty(
-        spec: KnowOpRunSpec,
-        *,
-        session_id: str,
-        destination: Path,
-    ) -> Path:
+    def empty(spec: KnowOpRunSpec, *, session_id: str, destination: Path) -> Path:
         del spec, session_id
         destination.write_text("", encoding="utf-8")
         return destination
@@ -182,12 +177,7 @@ def test_session_ended_handles_empty_and_unreadable_journals(
     monkeypatch.setattr(run, "download_session", empty)
     assert not _session_ended(_spec(tmp_path), "session-1")
 
-    def unreadable(
-        spec: KnowOpRunSpec,
-        *,
-        session_id: str,
-        destination: Path,
-    ) -> Path:
+    def unreadable(spec: KnowOpRunSpec, *, session_id: str, destination: Path) -> Path:
         del spec, session_id
         destination.write_text('{"outcome": "answered"}\n', encoding="utf-8")
         destination.chmod(0)

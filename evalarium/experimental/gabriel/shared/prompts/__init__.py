@@ -7,8 +7,4 @@ from evalarium.experimental.gabriel.shared.prompts.definition.prompt import (
 from evalarium.experimental.gabriel.shared.prompts.render import render_prompts
 
 
-__all__ = [
-    "Prompt",
-    "PromptBlock",
-    "render_prompts",
-]
+__all__ = ["Prompt", "PromptBlock", "render_prompts"]

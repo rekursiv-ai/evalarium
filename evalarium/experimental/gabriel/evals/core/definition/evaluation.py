@@ -62,9 +62,7 @@ class Evaluation:
         skills: tuple[str, ...] = ()
         """Native skill names downloaded and provided to a Sagent session."""
 
-        session_paths: MutableMapping[str, str] = field(
-            default_factory=dict[str, str],
-        )
+        session_paths: MutableMapping[str, str] = field(default_factory=dict[str, str])
         """Session environment names mapped to directories under the run output."""
 
         @override

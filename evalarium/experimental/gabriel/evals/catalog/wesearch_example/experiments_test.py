@@ -16,9 +16,7 @@ from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments i
     webmainbench,
 )
 from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.execution.evaluation import (
-    render_prompt,
-)
+from evalarium.experimental.gabriel.evals.core.execution.evaluation import render_prompt
 from evalarium.experimental.gabriel.evals.core.execution.launch import (
     stamp_run_identity,
 )
@@ -38,11 +36,9 @@ _QUESTIONS_PATH = _CWD / "inputs" / "questions.json"
 
 
 def _stamped(factory_name: str) -> Evaluation.Config:
-    factory = {
-        "webmainbench": webmainbench,
-        "wcxb": wcxb,
-        "oscillator": oscillator,
-    }[factory_name]
+    factory = {"webmainbench": webmainbench, "wcxb": wcxb, "oscillator": oscillator}[
+        factory_name
+    ]
     config = factory()
     stamp_run_identity(config, f"{_FACTORY}.{factory_name}")
     return config
@@ -110,12 +106,7 @@ def test_oscillator_factory_reuses_the_campaign_and_adds_wesearch() -> None:
     assert built.runtime.knowop.profile == ""
     prompt = evaluation.prompt
     assert isinstance(prompt, Prompt.Config)
-    assert tuple(prompt.blocks) == (
-        "topology",
-        "policy",
-        "deadline",
-        "evaluation",
-    )
+    assert tuple(prompt.blocks) == ("topology", "policy", "deadline", "evaluation")
     assert evaluation.skills == (
         "trax",
         "trax-issue",

@@ -112,11 +112,7 @@ def _prepare_category(value: PlainTree, path: Path) -> dict[str, PlainTree]:
     return category
 
 
-def _prepare_panel(
-    value: PlainTree,
-    category: str,
-    path: Path,
-) -> dict[str, PlainTree]:
+def _prepare_panel(value: PlainTree, category: str, path: Path) -> dict[str, PlainTree]:
     if not isinstance(value, dict):
         raise TypeError("benchmark panel must be a mapping")
     panel = _without_schema(value)

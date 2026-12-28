@@ -94,11 +94,7 @@ _BENCHMARK = {
     "name": "b",
     "objective": "o",
     "categories": [
-        {
-            "name": "c",
-            "objective": "o",
-            "panels": [{"name": "p", "objective": "o"}],
-        },
+        {"name": "c", "objective": "o", "panels": [{"name": "p", "objective": "o"}]},
     ],
 }
 

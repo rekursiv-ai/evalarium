@@ -17,9 +17,7 @@ if TYPE_CHECKING:
 
     from treekle import PlainTree
 
-    from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
-        RunReceipt,
-    )
+    from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -165,8 +163,4 @@ def write_comparison(report: EvaluationComparison, destination: Path) -> Path:
     return write_json(destination, report.as_dict())
 
 
-__all__ = [
-    "EvaluationComparison",
-    "build_comparison",
-    "write_comparison",
-]
+__all__ = ["EvaluationComparison", "build_comparison", "write_comparison"]

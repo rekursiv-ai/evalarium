@@ -95,12 +95,7 @@ class FakePanelEvaluator:
                     "score": 0.75,
                     **{
                         f"saw_{key}": 1.0
-                        for key in (
-                            "candidate_manifest",
-                            "extra",
-                            "knob",
-                            "mode",
-                        )
+                        for key in ("candidate_manifest", "extra", "knob", "mode")
                         if key in present
                     },
                 },
@@ -270,11 +265,7 @@ def test_all_named_benchmarks_run(tmp_path: Path) -> None:
 
 
 def test_one_named_benchmark_can_be_selected(tmp_path: Path) -> None:
-    run = _evaluation(
-        tmp_path,
-        _executor(),
-        benchmarks=(_topic(tmp_path, "second"),),
-    )
+    run = _evaluation(tmp_path, _executor(), benchmarks=(_topic(tmp_path, "second"),))
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
@@ -284,11 +275,7 @@ def test_one_named_benchmark_can_be_selected(tmp_path: Path) -> None:
 def test_selected_panels_are_executed(tmp_path: Path) -> None:
     topic = _topic(tmp_path)
     topic.panels = ("other",)
-    run = _evaluation(
-        tmp_path,
-        _executor(),
-        benchmark=topic,
-    )
+    run = _evaluation(tmp_path, _executor(), benchmark=topic)
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
@@ -301,11 +288,7 @@ def test_selected_panels_are_executed(tmp_path: Path) -> None:
 
 
 def test_empty_benchmark_definition_fails_the_run(tmp_path: Path) -> None:
-    run = _evaluation(
-        tmp_path,
-        _executor(),
-        benchmark=Benchmark.Config(),
-    )
+    run = _evaluation(tmp_path, _executor(), benchmark=Benchmark.Config())
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
@@ -316,11 +299,7 @@ def test_empty_benchmark_definition_fails_the_run(tmp_path: Path) -> None:
 def test_selected_cases_are_executed(tmp_path: Path) -> None:
     topic = _topic(tmp_path)
     topic.cases = ("provided",)
-    run = _evaluation(
-        tmp_path,
-        _executor(),
-        benchmark=topic,
-    )
+    run = _evaluation(tmp_path, _executor(), benchmark=topic)
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
@@ -331,11 +310,7 @@ def test_selected_cases_are_executed(tmp_path: Path) -> None:
 def test_an_unknown_case_fails_the_run(tmp_path: Path) -> None:
     topic = _topic(tmp_path)
     topic.cases = ("missing",)
-    run = _evaluation(
-        tmp_path,
-        _executor(),
-        benchmark=topic,
-    )
+    run = _evaluation(tmp_path, _executor(), benchmark=topic)
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
@@ -349,11 +324,7 @@ def test_an_evaluation_without_benchmarks_fails_the_run(tmp_path: Path) -> None:
 
 
 def test_dry_run_skips_panel_execution(tmp_path: Path) -> None:
-    run = _evaluation(
-        tmp_path,
-        _executor(dry_run=True),
-        benchmark=_topic(tmp_path),
-    )
+    run = _evaluation(tmp_path, _executor(dry_run=True), benchmark=_topic(tmp_path))
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 
@@ -361,11 +332,7 @@ def test_dry_run_skips_panel_execution(tmp_path: Path) -> None:
 
 
 def test_execute_requires_prepared_benchmarks(tmp_path: Path) -> None:
-    run = _evaluation(
-        tmp_path,
-        _executor(),
-        benchmark=_topic(tmp_path),
-    )
+    run = _evaluation(tmp_path, _executor(), benchmark=_topic(tmp_path))
     prepared = prepare_run(run, run_id="r1")
     empty = replace(prepared, benchmarks=())
 

@@ -1,8 +1,6 @@
 """Reusable mechanics for bounded Rekursiv research campaigns."""
 
-from evalarium.experimental.gabriel.campaigns.core.definition import (
-    Campaign,
-)
+from evalarium.experimental.gabriel.campaigns.core.definition import Campaign
 from evalarium.experimental.gabriel.campaigns.core.execution.adapters.knowop.run import (
     run_knowop,
 )

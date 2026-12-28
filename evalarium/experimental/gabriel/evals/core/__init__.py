@@ -1,8 +1,6 @@
 """Domain-neutral evaluation composition and execution contracts."""
 
-from evalarium.experimental.gabriel.evals.core.definition import (
-    Evaluation,
-)
+from evalarium.experimental.gabriel.evals.core.definition import Evaluation
 from evalarium.experimental.gabriel.evals.core.evidence import (
     CandidateManifest,
     EvaluationExecution,

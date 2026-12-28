@@ -60,12 +60,7 @@ class NoOpExecutor:
         self.status = config.status
         self.note = config.note
 
-    def execute(
-        self,
-        prepared_run: PreparedRun,
-        *,
-        run_id: str,
-    ) -> ExecutionResult:
+    def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
         """Return a configured result without invoking native tools."""
         return ExecutionResult(
             status=self.status,
@@ -210,12 +205,7 @@ def test_local_runtime_profile_joins_the_printed_config(
     )
 
     status = main(
-        [
-            f"{_HERE}.evaluation",
-            "--print-only",
-            "--local-runtime",
-            str(local),
-        ],
+        [f"{_HERE}.evaluation", "--print-only", "--local-runtime", str(local)],
     )
 
     printed = capsys.readouterr().out
@@ -310,12 +300,7 @@ def test_the_cli_prints_a_catalog_factory_with_overrides(
         "wesearch_example.experiments.webmainbench"
     )
     status = main(
-        [
-            factory,
-            "--print-only",
-            "--override",
-            "runtime.budget.max_cost_usd=2.5",
-        ],
+        [factory, "--print-only", "--override", "runtime.budget.max_cost_usd=2.5"],
     )
 
     printed = capsys.readouterr().out
@@ -373,11 +358,7 @@ def test_a_local_scratch_dir_becomes_the_output_dir(tmp_path: Path) -> None:
     local = tmp_path / "runtime.local.json"
     local.write_text(json.dumps({"scratch_dir": str(scratch)}), encoding="utf-8")
 
-    receipt = run_factory(
-        f"{_HERE}.evaluation",
-        local_runtime=local,
-        run_id="r",
-    )
+    receipt = run_factory(f"{_HERE}.evaluation", local_runtime=local, run_id="r")
 
     assert receipt.run_id == "r"
     assert (scratch / "r.json").is_file()

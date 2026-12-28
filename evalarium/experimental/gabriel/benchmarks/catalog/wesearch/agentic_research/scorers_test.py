@@ -57,11 +57,7 @@ def test_fenced_and_embedded_json_are_parsed() -> None:
 
 
 def test_unparsed_output_is_scored_as_plain_text() -> None:
-    score = score_page(
-        gold_title="",
-        gold_content="page text",
-        raw_output="page text",
-    )
+    score = score_page(gold_title="", gold_content="page text", raw_output="page text")
     assert score["malformed_output"] is True
     assert score["primary_score"] == 1.0
     assert is_placeholder_content("") is False

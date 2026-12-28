@@ -31,17 +31,13 @@ from evalarium.experimental.gabriel.evals.core.execution.local_apply import (
     apply_local_machine_paths,
     apply_local_runtime,
 )
-from evalarium.experimental.gabriel.shared.runtime import (
-    load_local_runtime,
-)
+from evalarium.experimental.gabriel.shared.runtime import load_local_runtime
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
-        RunReceipt,
-    )
+    from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 
 
 def run_factory(
@@ -226,10 +222,7 @@ def _run(
     return run_evaluation(eval_run, run_id=run_id, output_dir=output_dir)
 
 
-__all__ = [
-    "main",
-    "run_factory",
-]
+__all__ = ["main", "run_factory"]
 
 
 def _add_arguments(parser: argparse.ArgumentParser) -> None:

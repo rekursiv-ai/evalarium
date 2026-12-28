@@ -26,11 +26,7 @@ _RESULT = ExecutionResult(
 
 
 def test_a_result_finalizes_into_a_receipt() -> None:
-    receipt = _RESULT.to_receipt(
-        campaign_id="c",
-        evaluation_id="e",
-        run_id="r",
-    )
+    receipt = _RESULT.to_receipt(campaign_id="c", evaluation_id="e", run_id="r")
 
     assert receipt == RunReceipt(
         campaign_id="c",
@@ -51,30 +47,18 @@ def test_diagnostics_stay_off_the_receipt() -> None:
         status="failed",
         failure_reason="x",
         diagnostics={"returncode": 1},
-    ).to_receipt(
-        campaign_id="c",
-        evaluation_id="e",
-        run_id="r",
-    )
+    ).to_receipt(campaign_id="c", evaluation_id="e", run_id="r")
 
     assert (receipt.provenance, receipt.failure_reason) == ({}, "x")
 
 
 def test_a_receipt_round_trips_to_its_result() -> None:
     result = replace(_RESULT, failure_reason="oom")
-    receipt = result.to_receipt(
-        campaign_id="c",
-        evaluation_id="e",
-        run_id="r",
-    )
+    receipt = result.to_receipt(campaign_id="c", evaluation_id="e", run_id="r")
 
     recovered = normalize_execution_result(receipt)
 
-    assert recovered == replace(
-        result,
-        provenance={"p": 1},
-        diagnostics={},
-    )
+    assert recovered == replace(result, provenance={"p": 1}, diagnostics={})
 
 
 def test_a_receipt_recovers_no_diagnostic_dump() -> None:

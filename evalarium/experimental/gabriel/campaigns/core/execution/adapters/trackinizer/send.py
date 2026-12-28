@@ -51,14 +51,7 @@ def send_agent_prompt(
         raise ValueError(
             "KnowOp profile is required for initial prompt delivery",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
         )
-    command = [
-        str(trax),
-        "--profile",
-        profile,
-        "send",
-        f"Agent#{session_id}",
-        prompt,
-    ]
+    command = [str(trax), "--profile", profile, "send", f"Agent#{session_id}", prompt]
     return subprocess.run(  # noqa: S603 -- The argv is the pinned trax CLI's own.
         command,
         cwd=cwd,

@@ -36,9 +36,7 @@ if TYPE_CHECKING:
 
     from treekle import PlainTree
 
-    from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
-        RunReceipt,
-    )
+    from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
     from evalarium.experimental.gabriel.evals.core.execution.contracts import (
         PreparedRun,
     )
@@ -124,18 +122,12 @@ def run_evaluation(
     if collected_artifacts is not None:
         execution = replace(
             execution,
-            artifacts={
-                **execution.artifacts,
-                **collected_artifacts,
-            },
+            artifacts={**execution.artifacts, **collected_artifacts},
         )
     collected = (
         execution
         if evaluation.collector is None
-        else evaluation.collector.collect(
-            execution,
-            run_id=resolved_run_id,
-        )
+        else evaluation.collector.collect(execution, run_id=resolved_run_id)
     )
     return _finalize_receipt(
         evaluation,
@@ -146,11 +138,7 @@ def run_evaluation(
     )
 
 
-__all__ = [
-    "render_prompt",
-    "run_evaluation",
-    "validate_evaluation",
-]
+__all__ = ["render_prompt", "run_evaluation", "validate_evaluation"]
 
 
 def _merge_results(
@@ -283,9 +271,7 @@ def _execute_declared(
             return session_result
     if not evaluation.benchmarks:
         if session_result is None:
-            raise ValueError(
-                "eval must compose at least one campaign or benchmark",
-            )
+            raise ValueError("eval must compose at least one campaign or benchmark")
         return session_result
     candidate: dict[str, PlainTree] = {}
     if session_result is not None:
@@ -300,9 +286,7 @@ def _execute_declared(
     if session_result is not None and session_result.status == "dry_run":
         benchmark_result = ExecutionResult(
             status="dry_run",
-            diagnostics={
-                "note": "benchmark execution skipped after a dry-run session",
-            },
+            diagnostics={"note": "benchmark execution skipped after a dry-run session"},
             run_id=prepared_run.run_id,
         )
     else:
@@ -313,8 +297,4 @@ def _execute_declared(
         )
     if session_result is None:
         return benchmark_result
-    return _merge_results(
-        session_result,
-        benchmark_result,
-        run_id=prepared_run.run_id,
-    )
+    return _merge_results(session_result, benchmark_result, run_id=prepared_run.run_id)

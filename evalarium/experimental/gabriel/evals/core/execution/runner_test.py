@@ -24,12 +24,7 @@ class _NoOpExecutor:
     def __init__(self, config: Config) -> None:
         self.status = config.status
 
-    def execute(
-        self,
-        prepared_run: PreparedRun,
-        *,
-        run_id: str,
-    ) -> ExecutionResult:
+    def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
         del prepared_run
         if self.status == "boom":
             raise RuntimeError("native failure")

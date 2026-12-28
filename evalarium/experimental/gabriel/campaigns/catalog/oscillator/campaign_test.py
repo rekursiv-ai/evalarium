@@ -5,10 +5,7 @@ from pathlib import Path
 from evalarium.experimental.gabriel.campaigns.catalog.oscillator.campaign import (
     oscillator,
 )
-from evalarium.experimental.gabriel.shared.prompts import (
-    Prompt,
-    render_prompts,
-)
+from evalarium.experimental.gabriel.shared.prompts import Prompt, render_prompts
 
 
 def test_oscillator_declaration() -> None:

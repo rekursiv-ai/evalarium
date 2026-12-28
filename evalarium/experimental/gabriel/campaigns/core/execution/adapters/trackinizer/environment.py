@@ -200,9 +200,7 @@ class TrackinizerAdapter:
                 "Trackinizer preparation requires an evidence directory",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
             )
         target = self._require_target()
-        self._active_database_args = self.deployment.database_args_for_run(
-            evidence_dir,
-        )
+        self._active_database_args = self.deployment.database_args_for_run(evidence_dir)
         status = initialize_trackinizer_environment(
             target.command,
             database_args=self._active_database_args,

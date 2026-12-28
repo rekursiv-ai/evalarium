@@ -86,11 +86,7 @@ def test_load_benchmark_reads_nested_categories(tmp_path: Path) -> None:
 def test_load_benchmark_rejects_top_level_panels(tmp_path: Path) -> None:
     path = _write(
         tmp_path / "topic.json",
-        {
-            "name": "b",
-            "objective": "o",
-            "panels": [_panel()],
-        },
+        {"name": "b", "objective": "o", "panels": [_panel()]},
     )
 
     with pytest.raises(ValueError, match="declared under categories"):
@@ -136,9 +132,7 @@ def test_load_benchmark_rejects_unknown_fields(tmp_path: Path) -> None:
         {
             "name": "b",
             "objective": "o",
-            "categories": [
-                {"name": "c", "objective": "o", "panels": [_panel()]},
-            ],
+            "categories": [{"name": "c", "objective": "o", "panels": [_panel()]}],
             "unknown": True,
         },
     )

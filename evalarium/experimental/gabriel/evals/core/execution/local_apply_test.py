@@ -161,14 +161,7 @@ def test_empty_local_executor_paths_are_ignored(tmp_path: Path) -> None:
     local = tmp_path / "runtime.local.json"
     local.write_text(
         json.dumps(
-            {
-                "values": {
-                    "knowop": "",
-                    "cwd": "",
-                    "result_path": "",
-                    "mode": "",
-                },
-            },
+            {"values": {"knowop": "", "cwd": "", "result_path": "", "mode": ""}},
         ),
         encoding="utf-8",
     )
@@ -194,12 +187,7 @@ def test_local_values_accept_launcher_cwd_and_submit_aliases(tmp_path: Path) -> 
     local = tmp_path / "runtime.local.json"
     local.write_text(
         json.dumps(
-            {
-                "values": {
-                    "launcher_cwd": str(tmp_path / "launch"),
-                    "submit_only": "1",
-                },
-            },
+            {"values": {"launcher_cwd": str(tmp_path / "launch"), "submit_only": "1"}},
         ),
         encoding="utf-8",
     )

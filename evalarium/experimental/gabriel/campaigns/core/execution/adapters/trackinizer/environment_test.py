@@ -26,10 +26,7 @@ from evalarium.experimental.gabriel.campaigns.core.execution.adapters.trackinize
 from evalarium.experimental.gabriel.evals.core.execution.native_runtime import (
     git_output,
 )
-from evalarium.experimental.gabriel.shared.runtime import (
-    Trackinizer,
-    TrackinizerGraph,
-)
+from evalarium.experimental.gabriel.shared.runtime import Trackinizer, TrackinizerGraph
 
 
 if TYPE_CHECKING:
@@ -594,11 +591,7 @@ def _adapter(
     deployment.start_server = bool(flags.get("start_server"))
     deployment.isolate_datadir_per_run = bool(flags.get("isolate_datadir_per_run"))
     adapter = TrackinizerAdapter(config.make())
-    adapter.bind(
-        target,
-        probe=probe,
-        environment={"PATH": "/bin"},
-    )
+    adapter.bind(target, probe=probe, environment={"PATH": "/bin"})
     return adapter
 
 
@@ -707,11 +700,7 @@ def test_the_adapter_runs_every_phase(
     assert native.calls[1][0][-2:] == ["--datadir", datadir]
     assert native.calls[3][0] == ["trax", "export"]
     assert [env for _, env in native.calls] == [
-        {
-            "PATH": "/bin",
-            "TRACKINIZER_PROFILE": "t",
-            "TRACKINIZER_GRAPH": "t",
-        },
+        {"PATH": "/bin", "TRACKINIZER_PROFILE": "t", "TRACKINIZER_GRAPH": "t"},
     ] * 4
     assert artifacts == {
         "final_export": str(evidence / "final-graph.jsonl"),

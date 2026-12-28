@@ -149,11 +149,7 @@ def run_knowop(
                 session_id=session_id,
                 destination=log_path.with_name(f"{log_path.stem}.session.jsonl"),
             )
-            stopped = _run(
-                spec,
-                stop_command(spec, session_id),
-                timeout=30,
-            )
+            stopped = _run(spec, stop_command(spec, session_id), timeout=30)
             log_path.write_bytes(
                 f"{output}\n{stopped.stdout + stopped.stderr}".encode(),
             )
@@ -217,11 +213,7 @@ def _session_ended(spec: KnowOpRunSpec, session_id: str) -> bool:
     """Return whether the downloaded session journal already ended."""
     with tempfile.TemporaryDirectory(prefix="run-") as directory:
         destination = Path(directory) / f"knowop-session-{session_id}.jsonl"
-        journal = download_session(
-            spec,
-            session_id=session_id,
-            destination=destination,
-        )
+        journal = download_session(spec, session_id=session_id, destination=destination)
         if journal is None or not journal.is_file():
             return False
         try:

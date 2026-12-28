@@ -68,9 +68,7 @@ def test_provide_session_skills_installs_catalog_native_and_campaign_skills(
     assert (
         (skills / "configgle" / "SKILL.md")
         .read_text(encoding="utf-8")
-        .startswith(
-            "skill from ",
-        )
+        .startswith("skill from ")
     )
     assert (skills / "record-experiment" / "SKILL.md").read_text(
         encoding="utf-8",
@@ -101,10 +99,7 @@ def test_provide_session_skills_refuses_a_checkout_destination(
     monkeypatch.setenv("REKURSIV_DATA_DIR", str(repo / "data"))
 
     with pytest.raises(SkillDownloadError, match="outside the Evalarium checkout"):
-        provide_session_skills(
-            output_dir=tmp_path / "run",
-            native_skills=("trax",),
-        )
+        provide_session_skills(output_dir=tmp_path / "run", native_skills=("trax",))
 
 
 def test_provide_session_skills_copies_from_a_named_local_checkout(
@@ -216,10 +211,7 @@ def test_provide_session_skills_requires_the_downloaded_file(
 
     monkeypatch.setattr(provide, "_download_file", skip_download)
     with pytest.raises(SkillDownloadError, match="missing after download"):
-        provide_session_skills(
-            output_dir=tmp_path / "run",
-            native_skills=("priml",),
-        )
+        provide_session_skills(output_dir=tmp_path / "run", native_skills=("priml",))
 
 
 def test_download_file_wraps_http_failures(
@@ -258,10 +250,7 @@ def test_provide_session_skills_uses_the_user_cache_when_data_dir_is_empty(
         destination.write_text("cached skill\n", encoding="utf-8")
 
     monkeypatch.setattr(provide, "_download_file", fake_download)
-    provide_session_skills(
-        output_dir=tmp_path / "run",
-        native_skills=("priml",),
-    )
+    provide_session_skills(output_dir=tmp_path / "run", native_skills=("priml",))
 
     cached = (
         tmp_path

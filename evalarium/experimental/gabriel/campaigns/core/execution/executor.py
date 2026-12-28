@@ -80,12 +80,7 @@ class KnowOpExecutor:
         self.result_path = config.result_path
         self.session_name = config.session_name
 
-    def execute(
-        self,
-        prepared_run: PreparedRun,
-        *,
-        run_id: str,
-    ) -> ExecutionResult:
+    def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
         """Submit the evaluation to KnowOp as a Sagent session.
 
         Args:
@@ -360,7 +355,5 @@ def _remote_knowop_session(knowop: KnowOpSession) -> bool:
     if not host:
         raise ValueError("KnowOp host placement requires an explicit host name")
     if not knowop.remote_cwd:
-        raise ValueError(
-            "remote KnowOp execution requires an explicit host-side cwd",
-        )
+        raise ValueError("remote KnowOp execution requires an explicit host-side cwd")
     return True

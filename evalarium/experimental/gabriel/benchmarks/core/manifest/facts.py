@@ -295,9 +295,7 @@ class PanelDefinition:
             raise ValueError("benchmark panel case ids must be unique")
         allowed_case_panels = {self.name, self.identity}
         if any(case.panel not in allowed_case_panels for case in self.cases):
-            raise ValueError(
-                "benchmark panel cases must identify their owning panel",
-            )
+            raise ValueError("benchmark panel cases must identify their owning panel")
         if any(not manifest.strip() for manifest in self.case_manifests):
             raise ValueError(
                 "benchmark panel case manifest references must not be empty",

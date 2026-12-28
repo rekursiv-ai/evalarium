@@ -24,10 +24,7 @@ if TYPE_CHECKING:
     from evalarium.experimental.gabriel.shared.runtime import LocalRuntimeData
 
 
-def apply_local_runtime(
-    config: Evaluation.Config,
-    local: LocalRuntimeData,
-) -> None:
+def apply_local_runtime(config: Evaluation.Config, local: LocalRuntimeData) -> None:
     """Apply portable local pins onto the evaluation Config tree.
 
     Args:
@@ -48,19 +45,13 @@ def apply_local_runtime(
     _apply_local_values(config, local)
     if (
         local.knowop.executable
-        and isinstance(
-            config.executor,
-            KnowOpExecutor.Config,
-        )
+        and isinstance(config.executor, KnowOpExecutor.Config)
         and config.executor.knowop is None
     ):
         config.executor.knowop = Path(local.knowop.executable).expanduser().resolve()
 
 
-def apply_local_machine_paths(
-    evaluation: Evaluation,
-    local: LocalRuntimeData,
-) -> None:
+def apply_local_machine_paths(evaluation: Evaluation, local: LocalRuntimeData) -> None:
     """Fill machine paths onto a made evaluation runtime.
 
     Args:

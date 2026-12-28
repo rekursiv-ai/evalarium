@@ -94,8 +94,4 @@ def run_trackinizer_phases(  # pragma: no cover -- live campaign Trackinizer bou
     return evidence
 
 
-__all__ = [
-    "TRACKINIZER_PHASES",
-    "run_trackinizer_phases",
-    "trackinizer_lifecycle",
-]
+__all__ = ["TRACKINIZER_PHASES", "run_trackinizer_phases", "trackinizer_lifecycle"]

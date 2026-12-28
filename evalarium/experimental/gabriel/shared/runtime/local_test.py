@@ -6,9 +6,7 @@ import json
 
 import pytest
 
-from evalarium.experimental.gabriel.shared.runtime.local import (
-    load_local_runtime,
-)
+from evalarium.experimental.gabriel.shared.runtime.local import load_local_runtime
 
 
 if TYPE_CHECKING:
@@ -28,9 +26,7 @@ def test_grouped_runtime_manifest_loads_nested_targets(tmp_path: Path) -> None:
                 },
                 "priml": {"repository": "/priml", "revision": "abc123"},
                 "wesearch": {"repository": "/wesearch"},
-                "trackinizer": {
-                    "baseline": {"repository": "/trackinizer-baseline"},
-                },
+                "trackinizer": {"baseline": {"repository": "/trackinizer-baseline"}},
                 "values": {"Custom": "3"},
             },
         ),

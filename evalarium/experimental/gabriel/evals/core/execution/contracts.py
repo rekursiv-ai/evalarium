@@ -12,9 +12,7 @@ from treekle import PlainTree
 from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import (
     Benchmark,
 )
-from evalarium.experimental.gabriel.campaigns.core.definition.campaign import (
-    Campaign,
-)
+from evalarium.experimental.gabriel.campaigns.core.definition.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.shared.lib.records import PlainRecord
 from evalarium.experimental.gabriel.shared.runtime import (
@@ -46,9 +44,7 @@ class PreparedRun:
     session_env: Mapping[str, str]
     timeout_seconds: float | None
     native_revisions: Mapping[str, str]
-    native_repositories: Mapping[str, Path] = field(
-        default_factory=dict[str, Path],
-    )
+    native_repositories: Mapping[str, Path] = field(default_factory=dict[str, Path])
     selected_target: TrackinizerGraph | None
     input_digests: Mapping[str, str] = field(default_factory=dict[str, str])
     base_config_sha256: str | None = None
@@ -148,12 +144,7 @@ class Executor(Protocol):
     launches_sagent: bool
     """Whether this executor starts a Sagent session."""
 
-    def execute(
-        self,
-        prepared_run: PreparedRun,
-        *,
-        run_id: str,
-    ) -> ExecutionResult:
+    def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
         """Run one prepared evaluation and return its execution result."""
         ...
 
@@ -161,19 +152,9 @@ class Executor(Protocol):
 class Collector(Protocol):
     """Component that normalizes an execution into the evaluation receipt."""
 
-    def collect(
-        self,
-        execution: ExecutionResult,
-        *,
-        run_id: str,
-    ) -> ExecutionResult:
+    def collect(self, execution: ExecutionResult, *, run_id: str) -> ExecutionResult:
         """Normalize one execution into the result the receipt records."""
         ...
 
 
-__all__ = [
-    "Collector",
-    "ExecutionResult",
-    "Executor",
-    "PreparedRun",
-]
+__all__ = ["Collector", "ExecutionResult", "Executor", "PreparedRun"]

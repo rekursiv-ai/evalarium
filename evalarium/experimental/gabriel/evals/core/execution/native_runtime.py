@@ -78,8 +78,4 @@ def require_capabilities(
         )
 
 
-__all__ = [
-    "checkout_revision",
-    "git_output",
-    "require_capabilities",
-]
+__all__ = ["checkout_revision", "git_output", "require_capabilities"]

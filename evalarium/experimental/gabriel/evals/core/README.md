@@ -53,8 +53,7 @@ Create complete configs independently:
 baseline = baseline_evaluation()
 systemone = systemone_evaluation()
 result = EvaluationRunner.run(
-    (baseline, systemone),
-    local_runtimes=(baseline_local, systemone_local),
+    (baseline, systemone), local_runtimes=(baseline_local, systemone_local)
 )
 ```
 

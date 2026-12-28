@@ -12,9 +12,7 @@ from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments i
 from evalarium.experimental.gabriel.evals.core.execution.launch import (
     stamp_run_identity,
 )
-from evalarium.experimental.gabriel.shared.prompts import (
-    render_prompts,
-)
+from evalarium.experimental.gabriel.shared.prompts import render_prompts
 
 
 _CWD: Final[Path] = Path(__file__).resolve().parent

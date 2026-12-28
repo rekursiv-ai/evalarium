@@ -144,9 +144,4 @@ def build_benchmark_report(
     )
 
 
-__all__ = [
-    "BenchmarkReport",
-    "PanelReport",
-    "build_benchmark_report",
-    "case_identity",
-]
+__all__ = ["BenchmarkReport", "PanelReport", "build_benchmark_report", "case_identity"]

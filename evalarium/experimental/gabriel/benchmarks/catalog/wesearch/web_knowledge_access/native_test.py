@@ -410,10 +410,7 @@ def test_evaluator_ignores_non_mapping_output() -> None:
     other = WebMainBenchEvaluator(WebMainBenchEvaluator.Config()).evaluate_panel(
         panel=panel,
         cases=(case,),
-        execution=BenchmarkExecutionResult(
-            status="complete",
-            output={"cases": "nope"},
-        ),
+        execution=BenchmarkExecutionResult(status="complete", output={"cases": "nope"}),
     )
     assert other[0].status == "unavailable"
 

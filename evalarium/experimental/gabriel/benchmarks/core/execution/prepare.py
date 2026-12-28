@@ -54,9 +54,7 @@ def load_benchmark_from_config(benchmark: Benchmark) -> ResolvedBenchmark:
     }
     unknown = sorted(name for name in benchmark.panel_bindings if name not in known)
     if unknown:
-        raise ValueError(
-            "benchmark binds unknown panels: " + ", ".join(unknown),
-        )
+        raise ValueError("benchmark binds unknown panels: " + ", ".join(unknown))
     return definition
 
 

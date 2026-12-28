@@ -267,12 +267,7 @@ def test_a_full_target_describes_its_client(tmp_path: Path) -> None:
         "Trackinizer readiness probe": "Issue >= 2 rows",
         "Trax executable": invocation,
     }
-    assert target.identity() == (
-        ("--datadir", "d"),
-        "p",
-        "g",
-        "authenticated",
-    )
+    assert target.identity() == (("--datadir", "d"), "p", "g", "authenticated")
     assert target.endpoint_url() == "http://h:1"
 
 
@@ -291,12 +286,7 @@ def test_a_target_keeps_its_destination_fields() -> None:
         target.revision,
         target.capabilities,
         target.allow_dirty,
-    ) == (
-        "no-auth",
-        "r",
-        ("export",),
-        True,
-    )
+    ) == ("no-auth", "r", ("export",), True)
 
 
 def test_a_service_key_needs_both_its_directory_and_name(tmp_path: Path) -> None:
@@ -413,10 +403,7 @@ def test_restore_adds_the_logical_restore_capability(tmp_path: Path) -> None:
         ({"readiness_kind": " "}, "readiness_kind"),
     ],
 )
-def test_trackinizer_is_checked(
-    change: dict[str, object],
-    message: str,
-) -> None:
+def test_trackinizer_is_checked(change: dict[str, object], message: str) -> None:
     config = Trackinizer.Config()
     for name, value in change.items():
         setattr(config, name, value)

@@ -6,7 +6,4 @@ from evalarium.experimental.gabriel.benchmarks.core.definition.benchmark import 
 )
 
 
-__all__ = [
-    "Benchmark",
-    "Panel",
-]
+__all__ = ["Benchmark", "Panel"]

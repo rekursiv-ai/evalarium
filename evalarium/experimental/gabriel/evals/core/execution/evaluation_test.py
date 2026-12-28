@@ -72,12 +72,7 @@ class NoOpExecutor:
         self.status = config.status
         self.note = config.note
 
-    def execute(
-        self,
-        prepared_run: PreparedRun,
-        *,
-        run_id: str,
-    ) -> ExecutionResult:
+    def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
         """Return a configured result without invoking native tools."""
         return ExecutionResult(
             status=self.status,
@@ -89,9 +84,7 @@ class NoOpExecutor:
 def _config(name: str) -> Evaluation.Config:
     config = Evaluation.Config()
     config.name = name
-    config.campaigns["campaign"] = Campaign.Config(
-        name="campaign",
-    )
+    config.campaigns["campaign"] = Campaign.Config(name="campaign")
     config.executor = NoOpExecutor.Config()
     return config
 
@@ -136,10 +129,7 @@ def test_runner_applies_one_local_runtime_per_evaluation(tmp_path: Path) -> None
         encoding="utf-8",
     )
 
-    result = EvaluationRunner.run(
-        (_config("candidate"),),
-        local_runtimes=(local,),
-    )
+    result = EvaluationRunner.run((_config("candidate"),), local_runtimes=(local,))
 
     receipt = result.executions[0].receipt
     assert receipt is not None
@@ -191,12 +181,7 @@ class _BoomExecutor:
     def __init__(self, config: Config) -> None:
         del config
 
-    def execute(
-        self,
-        prepared_run: PreparedRun,
-        *,
-        run_id: str,
-    ) -> ExecutionResult:
+    def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
         del prepared_run, run_id
         raise RuntimeError("boom")
 
@@ -212,12 +197,7 @@ class _FailedExecutor:
     def __init__(self, config: Config) -> None:
         del config
 
-    def execute(
-        self,
-        prepared_run: PreparedRun,
-        *,
-        run_id: str,
-    ) -> ExecutionResult:
+    def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
         del prepared_run
         return ExecutionResult(
             status="failed",
@@ -340,10 +320,7 @@ def test_evaluation_launches_sagent_without_a_campaign_then_scores_benchmarks(
     config.name = "task"
     config.benchmarks = (_measured_topic(tmp_path),)
     config.executor = NoOpExecutor.Config()
-    receipt = run_evaluation(
-        Evaluation(config, output_dir=tmp_path),
-        run_id="task-run",
-    )
+    receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="task-run")
     assert receipt.status == "complete"
     assert receipt.campaign_id == "task"
 
@@ -385,9 +362,7 @@ def test_evaluation_panel_selection_applies_with_a_campaign_executor(
     ] == ["example/other"]
 
 
-def test_merged_campaign_and_benchmark_keep_a_failed_benchmark(
-    tmp_path: Path,
-) -> None:
+def test_merged_campaign_and_benchmark_keep_a_failed_benchmark(tmp_path: Path) -> None:
     config = Evaluation.Config()
     config.name = "combo-fail"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
@@ -428,10 +403,7 @@ def test_evaluation_run_records_prompt_and_input_digests(tmp_path: Path) -> None
     config.prompt = prompt
     config.inputs = (input_path,)
 
-    receipt = run_evaluation(
-        Evaluation(config, output_dir=tmp_path),
-        run_id="hashed",
-    )
+    receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="hashed")
 
     prompt_sha256 = receipt.provenance["prompt_sha256"]
     prompt_sources = receipt.provenance["prompt_sources"]
@@ -503,12 +475,7 @@ def test_evaluation_runs_trackinizer_lifecycle_in_order(tmp_path: Path) -> None:
         run_id="trackinizer-lifecycle",
     )
 
-    assert _PHASE_EVENTS == [
-        "preflight",
-        "prepare",
-        "inspect",
-        "collect_artifacts",
-    ]
+    assert _PHASE_EVENTS == ["preflight", "prepare", "inspect", "collect_artifacts"]
 
 
 def test_render_prompt_hashes_the_evaluation_prompt(tmp_path: Path) -> None:
@@ -571,12 +538,7 @@ class _SkillExecutor:
     def __init__(self, config: Config) -> None:
         del config
 
-    def execute(
-        self,
-        prepared_run: PreparedRun,
-        *,
-        run_id: str,
-    ) -> ExecutionResult:
+    def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
         del prepared_run
         return ExecutionResult(
             status="complete",

@@ -289,9 +289,7 @@ class LocalTrackinizerDeployment:
             environment["TRACKINIZER_SERVICE_KEYS"] = (
                 f"{target.service_key_name}:writer"
             )
-            environment["TRACKINIZER_SERVICE_KEY_DIR"] = str(
-                target.service_key_dir,
-            )
+            environment["TRACKINIZER_SERVICE_KEY_DIR"] = str(target.service_key_dir)
             target.service_key_dir.mkdir(parents=True, exist_ok=True)
         return environment
 
@@ -319,9 +317,7 @@ class LocalTrackinizerDeployment:
             )
         return self.target
 
-    def _require_probe(
-        self,
-    ) -> Callable[[str, float], dict[str, PlainTree]]:
+    def _require_probe(self) -> Callable[[str, float], dict[str, PlainTree]]:
         """Return the bound readiness probe."""
         if self._probe is None:
             raise RuntimeError(

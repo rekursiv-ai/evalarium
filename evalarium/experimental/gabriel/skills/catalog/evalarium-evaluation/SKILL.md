@@ -76,19 +76,17 @@ synthesize hidden arms.
 from evalarium.experimental.gabriel.evals.core.execution.launch import (
     evaluation_from_factory,
 )
-from evalarium.experimental.gabriel.evals.core.execution.runner import (
-    EvaluationRunner,
-)
+from evalarium.experimental.gabriel.evals.core.execution.runner import EvaluationRunner
 
 EvaluationRunner.run(
     (
         evaluation_from_factory(
             "evalarium.experimental.gabriel.evals.catalog."
-            "wesearch_example.experiments.webmainbench",
+            "wesearch_example.experiments.webmainbench"
         ),
         evaluation_from_factory(
             "evalarium.experimental.gabriel.evals.catalog."
-            "wesearch_example.experiments.wcxb",
+            "wesearch_example.experiments.wcxb"
         ),
     ),
     output_dir=output_dir,
@@ -124,9 +122,7 @@ real outcome. Record it. Do not invent metrics.
 Comparison is offline and explicit. Choose the metric and its direction.
 
 ```python
-from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
-    load_receipts,
-)
+from evalarium.experimental.gabriel.evals.core.evidence.receipts import load_receipts
 from evalarium.experimental.gabriel.evals.core.execution.launch import (
     evaluation_from_factory,
 )
@@ -134,10 +130,10 @@ from evalarium.experimental.gabriel.evals.core import build_comparison
 
 webmainbench = evaluation_from_factory(
     "evalarium.experimental.gabriel.evals.catalog."
-    "wesearch_example.experiments.webmainbench",
+    "wesearch_example.experiments.webmainbench"
 )
 wcxb = evaluation_from_factory(
-    "evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments.wcxb",
+    "evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments.wcxb"
 )
 receipts = load_receipts(output_dir)
 report = build_comparison(

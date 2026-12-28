@@ -38,14 +38,10 @@ class EvaluationRuntime:
         sagent: SagentModel.Config = field(default_factory=SagentModel.Config)
         """Default Sagent provider, model, and effort settings."""
 
-        budget: ExecutionBudget.Config = field(
-            default_factory=ExecutionBudget.Config,
-        )
+        budget: ExecutionBudget.Config = field(default_factory=ExecutionBudget.Config)
         """Session duration, launcher wait, and Sagent spend cap."""
 
-        trackinizer: Trackinizer.Config = field(
-            default_factory=Trackinizer.Config,
-        )
+        trackinizer: Trackinizer.Config = field(default_factory=Trackinizer.Config)
         """Trackinizer graph, restore, export, and local deployment settings."""
 
     def __init__(self, config: Config) -> None:

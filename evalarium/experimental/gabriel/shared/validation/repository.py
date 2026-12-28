@@ -125,15 +125,9 @@ def validate_configgle_factories(
     experimental = root / "experimental" / "gabriel"
     patterns: tuple[tuple[str, Iterable[Path]], ...] = (
         ("campaign_config", (root / "campaigns" / "instances").glob("*/campaign.py")),
-        (
-            "campaign_config",
-            (experimental / "campaigns").glob("catalog/*/campaign.py"),
-        ),
+        ("campaign_config", (experimental / "campaigns").glob("catalog/*/campaign.py")),
         ("eval_config", (root / "evals").glob("*/experiments.py")),
-        (
-            "eval_config",
-            (experimental / "evals").glob("catalog/*/experiments.py"),
-        ),
+        ("eval_config", (experimental / "evals").glob("catalog/*/experiments.py")),
         ("benchmark_config", (root / "benchmarks").rglob("configs.py")),
         (
             "benchmark_config",

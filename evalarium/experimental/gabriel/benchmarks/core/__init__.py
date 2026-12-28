@@ -1,9 +1,6 @@
 """Reusable, domain-neutral benchmark infrastructure."""
 
-from evalarium.experimental.gabriel.benchmarks.core.definition import (
-    Benchmark,
-    Panel,
-)
+from evalarium.experimental.gabriel.benchmarks.core.definition import Benchmark, Panel
 from evalarium.experimental.gabriel.benchmarks.core.execution import (
     BenchmarkCaseProvider,
     BenchmarkEvaluator,

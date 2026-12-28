@@ -6,7 +6,4 @@ from evalarium.experimental.gabriel.shared.prompts.definition.prompt import (
 )
 
 
-__all__ = [
-    "Prompt",
-    "PromptBlock",
-]
+__all__ = ["Prompt", "PromptBlock"]

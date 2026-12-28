@@ -9,9 +9,7 @@ import json
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared import (
-    download,
-)
+from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared import download
 from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.download import (
     AssetDownloadError,
     _evalarium_root,
@@ -36,11 +34,7 @@ def _skip_memory_check(*, needed_bytes: int = 0) -> None:
 
 
 def test_huggingface_url_pins_revision() -> None:
-    url = huggingface_url(
-        "opendatalab/WebMainBench",
-        "abc",
-        "WebMainBench_545.jsonl",
-    )
+    url = huggingface_url("opendatalab/WebMainBench", "abc", "WebMainBench_545.jsonl")
     assert url == (
         "https://huggingface.co/datasets/opendatalab/WebMainBench/resolve/abc/"
         "WebMainBench_545.jsonl"
@@ -370,11 +364,7 @@ def test_webmainbench_case_ids_require_a_complete_manifest(
     with pytest.raises(AssetDownloadError, match="no sources"):
         _webmainbench_case_ids()
 
-    monkeypatch.setattr(
-        download,
-        "json_loads",
-        _short_case_list,
-    )
+    monkeypatch.setattr(download, "json_loads", _short_case_list)
     with pytest.raises(AssetDownloadError, match="350 case IDs"):
         _webmainbench_case_ids()
 

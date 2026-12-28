@@ -319,11 +319,7 @@ def test_a_managed_remote_session_runs_against_its_target(
 
 @pytest.mark.parametrize(
     ("cwd", "use_run_dir"),
-    [
-        (Path("/l"), False),
-        (Path("/c"), False),
-        (None, True),
-    ],
+    [(Path("/l"), False), (Path("/c"), False), (None, True)],
 )
 def test_a_local_session_runs_in_the_declared_directory(
     tmp_path: Path,

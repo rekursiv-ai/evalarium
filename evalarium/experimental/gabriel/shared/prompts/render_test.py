@@ -6,9 +6,7 @@ from evalarium.experimental.gabriel.shared.prompts.definition.prompt import (
     Prompt,
     PromptBlock,
 )
-from evalarium.experimental.gabriel.shared.prompts.render import (
-    render_prompts,
-)
+from evalarium.experimental.gabriel.shared.prompts.render import render_prompts
 
 
 def test_render_prompts_joins_one_prompt_in_block_order(tmp_path: Path) -> None:

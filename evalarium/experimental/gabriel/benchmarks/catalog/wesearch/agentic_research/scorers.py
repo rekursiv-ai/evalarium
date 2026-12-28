@@ -86,10 +86,7 @@ def score_page(
     return {
         "primary_score": content_f1,
         "token_f1": content_f1,
-        "char_similarity": normalized_char_similarity(
-            predicted_content,
-            gold_content,
-        ),
+        "char_similarity": normalized_char_similarity(predicted_content, gold_content),
         "title_match": 1.0 if title_match else 0.0,
         "answered": answered,
         "placeholder": placeholder,

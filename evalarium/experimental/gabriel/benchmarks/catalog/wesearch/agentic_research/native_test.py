@@ -53,10 +53,7 @@ def test_page_reports_load_one_file_per_case(tmp_path: Path) -> None:
 def test_page_reports_prefer_plain_text_content(tmp_path: Path) -> None:
     pages = tmp_path / "wcxb-pages"
     pages.mkdir()
-    (pages / "0537.txt").write_text(
-        'home "bookkeeping" (gnucash)',
-        encoding="utf-8",
-    )
+    (pages / "0537.txt").write_text('home "bookkeeping" (gnucash)', encoding="utf-8")
     (pages / "0537.json").write_text(
         '{"case_id": "0537", "status": "answered", "title": "FreeBSD"}',
         encoding="utf-8",
@@ -83,11 +80,7 @@ def test_evaluator_rejects_missing_metadata() -> None:
         status="incomplete",
         output={
             "cases": [
-                {
-                    "case_id": "0537",
-                    "primary_score": 0.9,
-                    "missing_metadata": True,
-                },
+                {"case_id": "0537", "primary_score": 0.9, "missing_metadata": True},
             ],
         },
     )
@@ -127,11 +120,7 @@ def test_session_report_prefers_per_case_files(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     report = _session_report(
-        {
-            "candidate_manifest": {
-                "artifacts": {"campaign_result": str(result)},
-            },
-        },
+        {"candidate_manifest": {"artifacts": {"campaign_result": str(result)}}},
         {},
     )
     assert report is not None
@@ -162,13 +151,7 @@ def test_session_report_reads_native_report_paths_and_page_files(
     (pages / "0537.txt").write_text("forum text", encoding="utf-8")
     (pages / "bad.json").write_text("[1]", encoding="utf-8")
     report = _session_report(
-        {
-            "candidate_manifest": {
-                "artifacts": {
-                    "native_report_paths": str(result),
-                },
-            },
-        },
+        {"candidate_manifest": {"artifacts": {"native_report_paths": str(result)}}},
         {},
     )
     assert report is not None
@@ -176,11 +159,7 @@ def test_session_report_reads_native_report_paths_and_page_files(
     mapped = {"0537": {"case_id": "0537", "main_content": "mapped"}}
     assert (
         _session_report(
-            {
-                "candidate_manifest": {
-                    "artifacts": {"native_report_paths": mapped},
-                },
-            },
+            {"candidate_manifest": {"artifacts": {"native_report_paths": mapped}}},
             {},
         )
         == mapped
@@ -265,13 +244,7 @@ def test_executor_scores_gold_pages(
     assert result.status == "complete"
     scored = _score_cases(
         (case,),
-        {
-            "0537": {
-                "malformed_output": True,
-                "status": "answered",
-                "title": "FreeBSD",
-            },
-        },
+        {"0537": {"malformed_output": True, "status": "answered", "title": "FreeBSD"}},
     )
     assert scored[0]["case_id"] == "0537"
     skipped = _score_cases(
@@ -290,9 +263,7 @@ def test_executor_scores_gold_pages(
     assert _gold_page(gold_root, "bad") is None
 
 
-def test_score_cases_requires_local_gold(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_score_cases_requires_local_gold(monkeypatch: pytest.MonkeyPatch) -> None:
     def skip_download(component: str) -> None:
         del component
 
@@ -343,13 +314,7 @@ def test_evaluator_accepts_tuple_rows_and_ignores_other_case_shapes() -> None:
         execution=BenchmarkExecutionResult(
             status="complete",
             output={
-                "cases": (
-                    {
-                        "case_id": "0537",
-                        "primary_score": 0.9,
-                        "token_f1": 0.9,
-                    },
-                ),
+                "cases": ({"case_id": "0537", "primary_score": 0.9, "token_f1": 0.9},),
             },
         ),
     )
@@ -357,10 +322,7 @@ def test_evaluator_accepts_tuple_rows_and_ignores_other_case_shapes() -> None:
     other_results = WcxbEvaluator(WcxbEvaluator.Config()).evaluate_panel(
         panel=panel,
         cases=(case,),
-        execution=BenchmarkExecutionResult(
-            status="complete",
-            output={"cases": "nope"},
-        ),
+        execution=BenchmarkExecutionResult(status="complete", output={"cases": "nope"}),
     )
     assert other_results[0].status == "unavailable"
 

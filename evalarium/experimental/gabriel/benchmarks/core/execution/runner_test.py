@@ -225,10 +225,7 @@ def test_a_case_the_evaluator_omits_fails() -> None:
         evaluators={"panel": PanelEvaluator(keep=("b",))},
     )
 
-    assert _reasons(run.results) == [
-        "panel evaluator omitted the declared case",
-        None,
-    ]
+    assert _reasons(run.results) == ["panel evaluator omitted the declared case", None]
 
 
 def test_duplicate_case_ids_fail_every_case() -> None:
@@ -260,11 +257,7 @@ def test_selected_panels_and_provided_cases_are_run() -> None:
         replace(
             _DEFINITION,
             categories=(
-                BenchmarkCategory(
-                    name="cat",
-                    objective="o",
-                    panels=(_PANEL, other),
-                ),
+                BenchmarkCategory(name="cat", objective="o", panels=(_PANEL, other)),
             ),
         ),
         executors={"other": PanelExecutor()},
