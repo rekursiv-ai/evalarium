@@ -6,6 +6,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from evalarium.experimental.gabriel.shared.lib.checkout import (
+    is_evalarium_checkout_path,
+)
 from evalarium.experimental.gabriel.shared.lib.http import HttpDownloadError
 from evalarium.experimental.gabriel.skills.core import provide
 from evalarium.experimental.gabriel.skills.core.native import required_native_skills
@@ -93,10 +96,15 @@ def test_provide_session_skills_installs_catalog_native_and_campaign_skills(
 def test_provide_session_skills_refuses_a_checkout_destination(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    pytestconfig: pytest.Config,
 ) -> None:
-    repo = provide._evalarium_root()
-    assert repo is not None
+    def fail_download(url: str, destination: Path) -> None:
+        raise AssertionError(f"unexpected download {url} -> {destination}")
+
+    repo = pytestconfig.rootpath
+    assert is_evalarium_checkout_path(repo, module=provide._THIS)
     monkeypatch.setenv("REKURSIV_DATA_DIR", str(repo / "data"))
+    monkeypatch.setattr(provide, "_download_file", fail_download)
 
     with pytest.raises(SkillDownloadError, match="outside the Evalarium checkout"):
         provide_session_skills(output_dir=tmp_path / "run", native_skills=("trax",))
@@ -371,12 +379,16 @@ def test_catalog_directories_without_skill_files_are_ignored(
     assert not (provided.skills_dir / "empty-dir").exists()
 
 
-def test_evalarium_root_is_absent_outside_the_checkout(
+def test_provide_session_skills_allows_a_run_without_a_checkout(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(provide, "_THIS", tmp_path / "provide.py")
-    assert provide._evalarium_root() is None
+    monkeypatch.setenv("REKURSIV_DATA_DIR", str(tmp_path / "cache"))
+
+    provided = provide_session_skills(output_dir=tmp_path / "run", native_skills=())
+
+    assert (provided.skills_dir / "evalarium" / "SKILL.md").is_file()
 
 
 if __name__ == "__main__":

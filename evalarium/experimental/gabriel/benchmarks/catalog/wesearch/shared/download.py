@@ -20,6 +20,9 @@ from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.shared.data impo
     iter_jsonl,
     require_memory_headroom,
 )
+from evalarium.experimental.gabriel.shared.lib.checkout import (
+    is_evalarium_checkout_path,
+)
 from evalarium.experimental.gabriel.shared.lib.http import (
     HttpDownloadError,
     stream_file,
@@ -54,12 +57,16 @@ def ensure_component_assets(component: str) -> None:
         prepared.
 
     """
-    _refuse_repo_destination(data_root(component))
+    root = data_root(component)
+    if is_evalarium_checkout_path(root, module=_THIS):
+        raise AssetDownloadError(
+            "downloaded WeSearch assets must stay outside the Evalarium checkout",
+        )
     if component == "web_knowledge_access":
-        _ensure_webmainbench()
+        _ensure_webmainbench(root)
         return
     if component == "agentic_research":
-        _ensure_wcxb()
+        _ensure_wcxb(root)
         return
     raise AssetDownloadError(f"unknown WeSearch component: {component}")
 
@@ -165,8 +172,7 @@ def download_file(url: str, destination: Path) -> None:
         raise AssetDownloadError(str(error)) from error
 
 
-def _ensure_webmainbench() -> None:
-    root = data_root("web_knowledge_access")
+def _ensure_webmainbench(root: Path) -> None:
     inputs_path = root / "artifacts" / "webmainbench" / "inputs.jsonl"
     gold_path = root / "artifacts" / "webmainbench" / "dev_val_gt.jsonl"
     case_ids = _webmainbench_case_ids()
@@ -188,8 +194,7 @@ def _ensure_webmainbench() -> None:
         raw_path.unlink(missing_ok=True)
 
 
-def _ensure_wcxb() -> None:
-    root = data_root("agentic_research")
+def _ensure_wcxb(root: Path) -> None:
     gold_dir = root / "artifacts" / "wcxb" / "dev" / "ground-truth"
     missing = [
         case_id
@@ -252,26 +257,6 @@ def _wcxb_gold_ready(path: Path) -> bool:
         return False
     truth = payload.get("ground_truth") if isinstance(payload, dict) else None
     return isinstance(truth, dict)
-
-
-def _refuse_repo_destination(path: Path) -> None:
-    repo = _evalarium_root()
-    if repo is None:
-        return
-    try:
-        path.resolve().relative_to(repo)
-    except ValueError:
-        return
-    raise AssetDownloadError(
-        "downloaded WeSearch assets must stay outside the Evalarium checkout",
-    )
-
-
-def _evalarium_root() -> Path | None:
-    for parent in _THIS.parents:
-        if (parent / "pyproject.toml").is_file() and (parent / "evalarium").is_dir():
-            return parent
-    return None
 
 
 __all__ = [

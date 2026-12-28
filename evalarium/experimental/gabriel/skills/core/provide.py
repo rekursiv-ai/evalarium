@@ -16,6 +16,9 @@ from typing import TYPE_CHECKING, Final
 import os
 import shutil
 
+from evalarium.experimental.gabriel.shared.lib.checkout import (
+    is_evalarium_checkout_path,
+)
 from evalarium.experimental.gabriel.shared.lib.files import sha256
 from evalarium.experimental.gabriel.shared.lib.http import (
     HttpDownloadError,
@@ -107,16 +110,10 @@ def provide_session_skills(
         else cache_dir() / "rekursiv-ai" / "evalarium"
     )
     skills_root = (cache_root / "skills").resolve()
-    repo = _evalarium_root()
-    if repo is not None:
-        try:
-            skills_root.relative_to(repo)
-        except ValueError:
-            pass
-        else:
-            raise SkillDownloadError(
-                "downloaded native skills must stay outside the Evalarium checkout",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-            )
+    if is_evalarium_checkout_path(skills_root, module=_THIS):
+        raise SkillDownloadError(
+            "downloaded native skills must stay outside the Evalarium checkout",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+        )
 
     checkouts = dict(repositories or {})
     for skill in required_native_skills(native_skills):
@@ -189,13 +186,6 @@ def _download_file(url: str, destination: Path) -> None:
         stream_file(url, destination, timeout=60.0)
     except HttpDownloadError as error:
         raise SkillDownloadError(str(error)) from error
-
-
-def _evalarium_root() -> Path | None:
-    for parent in _THIS.parents:
-        if (parent / "pyproject.toml").is_file() and (parent / "evalarium").is_dir():
-            return parent
-    return None
 
 
 __all__ = [
