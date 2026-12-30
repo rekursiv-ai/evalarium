@@ -12,10 +12,7 @@ from configgle import Fig
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-    Benchmark,
-    Panel,
-)
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark, Panel
 from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
     BenchmarkExecutionResult,
     CaseEvaluationResult,
@@ -291,11 +288,7 @@ def test_one_named_benchmark_can_be_selected(tmp_path: Path) -> None:
 def test_selected_panels_are_executed(tmp_path: Path) -> None:
     topic = _topic(tmp_path)
     topic.selected_panels = ("other",)
-    run = _evaluation(
-        tmp_path,
-        _executor(),
-        benchmark=topic,
-    )
+    run = _evaluation(tmp_path, _executor(), benchmark=topic)
 
     result = _executes(run).execute(prepare_run(run, run_id="r1"), run_id="r1")
 

@@ -4,10 +4,7 @@ from typing import cast
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-    Benchmark,
-    Panel,
-)
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark, Panel
 from evalarium.experimental.gabriel.benchmarks.core.execution.prepare import (
     cases_for_benchmark_run,
     panels_for_benchmark_run,

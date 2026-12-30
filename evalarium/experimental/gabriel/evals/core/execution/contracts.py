@@ -9,12 +9,8 @@ from typing import Protocol
 
 from treekle import PlainTree
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-    Benchmark,
-)
-from evalarium.experimental.gabriel.campaigns.core.campaign import (
-    Campaign,
-)
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
+from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.shared.lib.records import PlainRecord
 from evalarium.experimental.gabriel.shared.runtime import (

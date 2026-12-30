@@ -8,10 +8,7 @@ from configgle import Fig
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-    Benchmark,
-    Panel,
-)
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark, Panel
 from evalarium.experimental.gabriel.campaigns.core.adapters.trackinizer.environment import (
     TrackinizerAdapter,
 )
@@ -760,12 +757,7 @@ class _RecordingCollector:
     def __init__(self, config: Config) -> None:
         del config
 
-    def collect(
-        self,
-        execution: ExecutionResult,
-        *,
-        run_id: str,
-    ) -> ExecutionResult:
+    def collect(self, execution: ExecutionResult, *, run_id: str) -> ExecutionResult:
         _COLLECTED.append((execution.status, f"{execution.run_id}:{run_id}"))
         return execution
 
@@ -813,11 +805,7 @@ def test_run_evaluation_wires_revisions_post_failure_and_collector(
     alt_dir = tmp_path / "alt-out"
     ok_evaluation = config.make()
     ok_evaluation.runtime.repositories["sagent"] = repo
-    ok_receipt = run_evaluation(
-        ok_evaluation,
-        output_dir=alt_dir,
-        run_id="ok-run",
-    )
+    ok_receipt = run_evaluation(ok_evaluation, output_dir=alt_dir, run_id="ok-run")
     assert ok_receipt.status == "completed"
     assert _COLLECTED == [("completed", "ok-run:ok-run")]
     assert ok_receipt.native_revisions == {"sagent": "deadbeef"}

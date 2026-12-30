@@ -8,9 +8,7 @@ import os
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-    Benchmark,
-)
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
 from evalarium.experimental.gabriel.campaigns.core.adapters.knowop.session import (
     KnowOpRunResult,
     KnowOpRunSpec,

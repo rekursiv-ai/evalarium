@@ -13,9 +13,7 @@ from evalarium.experimental.gabriel.evals.core.evidence.runs import (
 from evalarium.experimental.gabriel.evals.core.execution.local import (
     apply_local_runtime,
 )
-from evalarium.experimental.gabriel.evals.core.execution.run import (
-    run_evaluation,
-)
+from evalarium.experimental.gabriel.evals.core.execution.run import run_evaluation
 from evalarium.experimental.gabriel.shared.runtime import load_local_runtime
 
 

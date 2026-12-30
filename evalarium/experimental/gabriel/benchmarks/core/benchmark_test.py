@@ -4,10 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-    Benchmark,
-    Panel,
-)
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark, Panel
 from evalarium.experimental.gabriel.benchmarks.core.execution.providers import (
     ManifestCaseProvider,
 )
@@ -45,10 +42,7 @@ def test_benchmark_constructs_panels() -> None:
 
     assert (benchmark.name, benchmark.repo) == ("b", "r")
     assert list(benchmark.panels) == ["c/p"]
-    assert isinstance(
-        benchmark.panels["c/p"].case_provider,
-        ManifestCaseProvider,
-    )
+    assert isinstance(benchmark.panels["c/p"].case_provider, ManifestCaseProvider)
     resolved = benchmark.to_resolved_benchmark()
     assert (
         resolved.name,

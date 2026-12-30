@@ -13,12 +13,8 @@ import time
 
 import pytest
 
-from evalarium.experimental.gabriel.campaigns.core.adapters.knowop import (
-    session,
-)
-from evalarium.experimental.gabriel.campaigns.core.adapters.knowop.run import (
-    run_knowop,
-)
+from evalarium.experimental.gabriel.campaigns.core.adapters.knowop import session
+from evalarium.experimental.gabriel.campaigns.core.adapters.knowop.run import run_knowop
 from evalarium.experimental.gabriel.campaigns.core.adapters.knowop.session import (
     KnowOpDeploymentError,
     KnowOpExecutionTimeout,

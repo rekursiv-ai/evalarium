@@ -9,9 +9,7 @@ from treekle import json_dumps, json_loads
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-    Benchmark,
-)
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (

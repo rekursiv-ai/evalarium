@@ -1,6 +1,4 @@
-from evalarium.experimental.gabriel.shared.runtime.knowop import (
-    KnowOpSession,
-)
+from evalarium.experimental.gabriel.shared.runtime.knowop import KnowOpSession
 
 
 def test_knowop_session_keeps_declared_fields() -> None:

@@ -23,9 +23,7 @@ from evalarium.experimental.gabriel.campaigns.core.adapters.trackinizer.environm
     restore_trackinizer_export,
     validate_trackinizer_target,
 )
-from evalarium.experimental.gabriel.shared.lib.native import (
-    git_output,
-)
+from evalarium.experimental.gabriel.shared.lib.native import git_output
 from evalarium.experimental.gabriel.shared.runtime import Trackinizer, TrackinizerGraph
 
 

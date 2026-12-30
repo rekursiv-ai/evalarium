@@ -5,9 +5,7 @@ from pathlib import Path
 
 from configgle import Fig
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-    Benchmark,
-)
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.contracts import PreparedRun
@@ -167,9 +165,7 @@ def test_prepare_run_records_prompt_skills_inputs_and_session_paths(
     assert render_evaluation_prompt(None, {}) == ("", (), None)
 
 
-def test_prepare_run_falls_back_when_launcher_env_is_incomplete(
-    tmp_path: Path,
-) -> None:
+def test_prepare_run_falls_back_when_launcher_env_is_incomplete(tmp_path: Path) -> None:
     config = Evaluation.Config()
     config.name = "fallback"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")

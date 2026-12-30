@@ -169,11 +169,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else validate_configgle_factories(flags.package)
     )
     if flags.as_json:
-        text = json_dumps(
-            list(results),
-            target=list[PackageValidation],
-            indent=2,
-        )
+        text = json_dumps(list(results), target=list[PackageValidation], indent=2)
     else:
         text = "\n".join(
             f"{'OK' if item.valid else 'ERROR':5} {item.status:10} {item.kind:16} "

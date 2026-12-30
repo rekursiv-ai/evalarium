@@ -1,8 +1,6 @@
 import pytest
 
-from evalarium.experimental.gabriel.shared.runtime.sagent import (
-    SagentModel,
-)
+from evalarium.experimental.gabriel.shared.runtime.sagent import SagentModel
 
 
 @pytest.mark.parametrize("field", ["model_provider", "model"])

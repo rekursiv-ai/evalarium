@@ -1,8 +1,6 @@
 """Execution configuration shared by campaigns, evaluations, and launchers."""
 
-from evalarium.experimental.gabriel.shared.runtime.knowop import (
-    KnowOpSession,
-)
+from evalarium.experimental.gabriel.shared.runtime.knowop import KnowOpSession
 from evalarium.experimental.gabriel.shared.runtime.local import (
     LocalKnowOpTarget,
     LocalRuntimeData,
@@ -14,9 +12,7 @@ from evalarium.experimental.gabriel.shared.runtime.runtime import (
     ExecutionBudget,
     normalize_duration,
 )
-from evalarium.experimental.gabriel.shared.runtime.sagent import (
-    SagentModel,
-)
+from evalarium.experimental.gabriel.shared.runtime.sagent import SagentModel
 from evalarium.experimental.gabriel.shared.runtime.trackinizer import (
     Trackinizer,
     TrackinizerDeployment,

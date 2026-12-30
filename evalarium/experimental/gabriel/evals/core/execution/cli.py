@@ -27,9 +27,7 @@ from evalarium.experimental.gabriel.evals.core import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.local import (
     apply_local_runtime,
 )
-from evalarium.experimental.gabriel.evals.core.execution.run import (
-    run_evaluation,
-)
+from evalarium.experimental.gabriel.evals.core.execution.run import run_evaluation
 from evalarium.experimental.gabriel.shared.runtime import (
     LocalRuntimeData,
     load_local_runtime,
@@ -69,12 +67,7 @@ def run_factory(
         local_runtime=local_runtime,
         output_dir=output_dir,
     )
-    return _run(
-        config,
-        run_id=run_id,
-        output_dir=resolved_output_dir,
-        local=local,
-    )
+    return _run(config, run_id=run_id, output_dir=resolved_output_dir, local=local)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

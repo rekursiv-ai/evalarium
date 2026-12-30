@@ -12,9 +12,7 @@ import hashlib
 from configgle import Fig, Makeable
 from treekle import json_dumps
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-    Benchmark,
-)
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.execution.contracts import (
     Collector,

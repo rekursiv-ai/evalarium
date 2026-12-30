@@ -11,19 +11,14 @@ from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import
 
 
 if TYPE_CHECKING:
-    from evalarium.experimental.gabriel.evals.core.evaluation import (
-        Evaluation,
-    )
+    from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
     from evalarium.experimental.gabriel.shared.runtime import (
         EvaluationRuntime,
         LocalRuntimeData,
     )
 
 
-def apply_local_runtime(
-    evaluation: Evaluation,
-    local: LocalRuntimeData,
-) -> None:
+def apply_local_runtime(evaluation: Evaluation, local: LocalRuntimeData) -> None:
     """Fill machine-specific paths and pins onto a made evaluation.
 
     Runs after ``config.make()`` so ``Evaluation.Config`` and its digest stay

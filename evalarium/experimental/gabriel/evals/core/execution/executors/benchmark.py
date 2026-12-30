@@ -29,9 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
-    from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-        Benchmark,
-    )
+    from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
     from evalarium.experimental.gabriel.benchmarks.core.execution.contracts import (
         BenchmarkCaseProvider,
         BenchmarkEvaluator,
@@ -172,10 +170,7 @@ class BenchmarkRunExecutor:
         """Run one catalog benchmark and write its report."""
         definition, executors, evaluators, case_providers = _benchmark(benchmark)
         panels = panels_for_benchmark_run(definition, benchmark.selected_panels)
-        runtime: dict[str, PlainTree] = {
-            **prepared_run.session_env,
-            **self.runtime,
-        }
+        runtime: dict[str, PlainTree] = {**prepared_run.session_env, **self.runtime}
         runtime.setdefault("output_dir", str(prepared_run.output_dir / definition.name))
         if prepared_run.sagent.model is not None:
             runtime["model"] = prepared_run.sagent.model

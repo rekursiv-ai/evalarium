@@ -20,12 +20,8 @@ from evalarium.experimental.gabriel.evals.core.execution.contracts import (
 from evalarium.experimental.gabriel.evals.core.execution.executors.benchmark import (
     BenchmarkRunExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.execution.prepare import (
-    prepare_run,
-)
-from evalarium.experimental.gabriel.shared.lib.native import (
-    checkout_revision,
-)
+from evalarium.experimental.gabriel.evals.core.execution.prepare import prepare_run
+from evalarium.experimental.gabriel.shared.lib.native import checkout_revision
 
 
 if TYPE_CHECKING:
@@ -33,9 +29,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
-    from evalarium.experimental.gabriel.evals.core.evidence.receipts import (
-        RunReceipt,
-    )
+    from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
     from evalarium.experimental.gabriel.evals.core.execution.contracts import (
         PreparedRun,
     )
@@ -146,9 +140,7 @@ def run_evaluation(
     )
 
 
-__all__ = [
-    "run_evaluation",
-]
+__all__ = ["run_evaluation"]
 
 
 def _run_trackinizer_phases(

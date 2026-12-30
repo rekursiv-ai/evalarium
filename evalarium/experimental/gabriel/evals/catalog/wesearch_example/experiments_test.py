@@ -3,9 +3,7 @@
 from pathlib import Path
 from typing import Final
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
-    Benchmark,
-)
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
 from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments import (
     oscillator,
     protocol,
@@ -13,9 +11,7 @@ from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments i
     webmainbench,
 )
 from evalarium.experimental.gabriel.evals.core import Evaluation
-from evalarium.experimental.gabriel.evals.core.execution.cli import (
-    stamp_run_identity,
-)
+from evalarium.experimental.gabriel.evals.core.execution.cli import stamp_run_identity
 from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )

@@ -12,9 +12,7 @@ from typing import TYPE_CHECKING
 
 from configgle import Fig
 
-from evalarium.experimental.gabriel.campaigns.core.adapters.knowop.run import (
-    run_knowop,
-)
+from evalarium.experimental.gabriel.campaigns.core.adapters.knowop.run import run_knowop
 from evalarium.experimental.gabriel.campaigns.core.adapters.knowop.session import (
     KnowOpHostConnection,
     KnowOpRunSpec,

@@ -9,12 +9,8 @@ from evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments i
     protocol,
     webmainbench,
 )
-from evalarium.experimental.gabriel.evals.core.execution.cli import (
-    stamp_run_identity,
-)
-from evalarium.experimental.gabriel.shared.prompts import (
-    load_prompts,
-)
+from evalarium.experimental.gabriel.evals.core.execution.cli import stamp_run_identity
+from evalarium.experimental.gabriel.shared.prompts import load_prompts
 
 
 _CWD: Final[Path] = Path(__file__).resolve().parent

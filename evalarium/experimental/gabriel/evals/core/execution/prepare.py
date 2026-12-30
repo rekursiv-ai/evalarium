@@ -20,12 +20,8 @@ from evalarium.experimental.gabriel.shared.prompts import load_prompts
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from evalarium.experimental.gabriel.campaigns.core.campaign import (
-        Campaign,
-    )
-    from evalarium.experimental.gabriel.evals.core.evaluation import (
-        Evaluation,
-    )
+    from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
+    from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
     from evalarium.experimental.gabriel.shared.prompts import Prompt
 
 

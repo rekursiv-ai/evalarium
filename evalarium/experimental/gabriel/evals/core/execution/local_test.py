@@ -153,9 +153,7 @@ def test_trackinizer_executable_sets_trax_command_when_no_trax_executable(
         json.dumps(
             {
                 "trackinizer": {
-                    "baseline": {
-                        "executable": str(tmp_path / "trackinizer-bin"),
-                    },
+                    "baseline": {"executable": str(tmp_path / "trackinizer-bin")},
                 },
             },
         ),
