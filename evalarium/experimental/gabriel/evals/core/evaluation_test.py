@@ -51,7 +51,6 @@ def _evaluation(tmp_path: Path) -> Evaluation.Config:
     evaluation.campaigns["campaign"] = campaign
     evaluation.prompt = _prompt(evaluation_prompt)
     runtime = evaluation.runtime
-    assert isinstance(runtime, EvaluationRuntime.Config)
     runtime.trackinizer.graph = target
     return evaluation
 
@@ -98,9 +97,7 @@ def test_traverse_replaces_the_evaluation_budget() -> None:
     matches[0].replace(replacement)
 
     runtime = evaluation.runtime
-    assert isinstance(runtime, EvaluationRuntime.Config)
     budget = runtime.budget
-    assert isinstance(budget, ExecutionBudget.Config)
     assert budget.max_duration_seconds == 120
     assert budget.max_cost_usd == 1.0
 

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import json
 import math
+
+from treekle import PlainTree, json_loads
 
 import pytest
 
@@ -155,7 +156,7 @@ def test_write_comparison_writes_json(tmp_path: Path) -> None:
         higher_is_better=True,
     )
     path = write_comparison(report, tmp_path / "comparison.json")
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = json_loads(path.read_text(encoding="utf-8"), dict[str, PlainTree])
 
     assert payload == report.as_dict()
 

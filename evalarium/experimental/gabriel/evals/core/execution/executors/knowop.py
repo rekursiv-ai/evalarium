@@ -94,10 +94,11 @@ class KnowOpExecutor:
         profile = knowop.profile
         host = knowop.host
         remote_cwd = knowop.remote_cwd
+        # The agent's host may link otherwise, so `resolve` would name another path.
         result_path = str(
             (
                 self.result_path or (prepared_run.output_dir / "campaign-result.json")
-            ).resolve(),
+            ).absolute(),
         )
         check_connection = (
             knowop.connection_check
