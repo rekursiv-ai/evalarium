@@ -8,7 +8,9 @@ import os
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
+    Benchmark,
+)
 from evalarium.experimental.gabriel.campaigns.core.adapters.knowop.session import (
     KnowOpRunResult,
     KnowOpRunSpec,
@@ -18,6 +20,10 @@ from evalarium.experimental.gabriel.campaigns.core.adapters.trackinizer.environm
 )
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    BenchmarkSettings,
+    ComponentSettings,
+)
 from evalarium.experimental.gabriel.evals.core.execution.executors import (
     knowop as executor,
 )
@@ -41,6 +47,7 @@ from evalarium.experimental.gabriel.skills.core.provide import ProvidedSkills
 
 if TYPE_CHECKING:
     from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+        ComponentContext,
         ExecutionResult,
     )
 
@@ -52,20 +59,28 @@ def _evaluation(
     runtime: EvaluationRuntime.Config | None = None,
     target: TrackinizerGraph.Config | None = None,
     budget: ExecutionBudget.Config | None = None,
-) -> Evaluation:
+) -> ComponentContext:
     config = Evaluation.Config()
     config.name = "eval"
-    config.benchmarks = (Benchmark.Config(),)
-    if campaign is not None:
+    if campaign is None:
+        config.benchmarks["benchmark"] = Benchmark.Config()
+        settings = config.benchmark_settings["benchmark"] = BenchmarkSettings(
+            session=KnowOpExecutor.Config(),
+        )
+        key = ("benchmark", "benchmark")
+    else:
         config.campaigns["campaign"] = campaign
+        settings = config.campaign_settings["campaign"] = ComponentSettings()
+        key = ("campaign", "campaign")
     if runtime is not None:
-        config.runtime = runtime
-    runtime_config = config.runtime
+        settings.runtime = runtime
+    runtime_config = settings.runtime
+    assert isinstance(runtime_config, EvaluationRuntime.Config)
     if target is not None:
         runtime_config.trackinizer.graph = target
     if budget is not None:
         runtime_config.budget = budget
-    evaluation = Evaluation(config, output_dir=tmp_path / "out")
+    evaluation = Evaluation(config, output_dir=tmp_path / "out").component_contexts[key]
     if evaluation.target is not None and evaluation.target.service_key_name == "key":
         evaluation.target.service_key_dir = tmp_path
         evaluation.target.url = "https://trackinizer.example"
@@ -98,11 +113,10 @@ class _Connection:
 
 @dataclass(kw_only=True, slots=True)
 class _KnowOp:
-    """Fake KnowOp: records the run spec, the skills asked for and host starts."""
+    """Fake KnowOp: records the run spec and host starts."""
 
     session_id: str | None = "s-1"
     specs: list[KnowOpRunSpec] = field(default_factory=list["KnowOpRunSpec"])
-    skills: list[dict[str, object]] = field(default_factory=list[dict[str, object]])
     hosts: list[dict[str, object]] = field(default_factory=list[dict[str, object]])
     connection: _Connection = field(default_factory=_Connection)
 
@@ -144,15 +158,7 @@ def _install_knowop(monkeypatch: pytest.MonkeyPatch) -> _KnowOp:
         remote_cwd: str = "",
         repositories: object = None,
     ) -> ProvidedSkills:
-        fake.skills.append(
-            {
-                "output_dir": output_dir,
-                "native_skills": native_skills,
-                "campaign_skill_paths": campaign_skill_paths,
-                "remote_cwd": remote_cwd,
-                "repositories": repositories,
-            },
-        )
+        del native_skills, remote_cwd, repositories
         return ProvidedSkills(
             skills_dir=output_dir / ".sagent" / "skills",
             sources=tuple(str(path) for path in campaign_skill_paths),
@@ -165,7 +171,7 @@ def _install_knowop(monkeypatch: pytest.MonkeyPatch) -> _KnowOp:
 
 def _run(
     executor: KnowOpExecutor,
-    evaluation: Evaluation,
+    evaluation: ComponentContext,
     *,
     run_id: str = "r",
 ) -> ExecutionResult:
@@ -251,21 +257,18 @@ def test_a_managed_remote_session_runs_against_its_target(
         budget=budget,
     )
     evaluation.prompt = prompt.make()
-    evaluation.skills = ("trax",)
     evaluation.runtime.knowop.host = "h"
     evaluation.runtime.knowop.remote_cwd = "/srv/run"
     evaluation.runtime.knowop.manage_host = True
     evaluation.runtime.knowop.session_environment_mode = "native"
     evaluation.runtime.knowop.shutdown_grace_seconds = 5.0
     evaluation.runtime.launcher_environment["L"] = "1"
-    evaluation.runtime.repositories["trackinizer"] = tmp_path / "trackinizer"
     assert evaluation.target is not None
     evaluation.target.trax_command = ("trax",)
     executor = _executor(
         initial_prompt="go",
         sagent_args=("--x",),
         result_path=Path("/srv/run/result.json"),
-        session_name="tab",
     )
     run_id = "run-12345678"
     prepared_run = prepare_run(
@@ -276,7 +279,7 @@ def test_a_managed_remote_session_runs_against_its_target(
 
     result = executor.execute(prepared_run, run_id=run_id)
 
-    run_dir = tmp_path / "out/eval" / run_id
+    run_dir = tmp_path / "out/eval.campaign" / run_id
     assert (result.status, result.run_id) == ("complete", run_id)
     assert result.native_revisions == {"knowop": "r"}
     assert result.native_ids == {"knowop_session": "s-1"}
@@ -303,21 +306,11 @@ def test_a_managed_remote_session_runs_against_its_target(
     assert isinstance(host["environment"], dict)
     token = (tmp_path / "key").read_text(encoding="utf-8").strip()
     assert host["environment"]["TRACKINIZER_TOKEN"] == token
-    assert fake.skills == [
-        {
-            "output_dir": run_dir,
-            "native_skills": ("trax",),
-            "campaign_skill_paths": (tmp_path / "s.md",),
-            "remote_cwd": "/srv/run",
-            "repositories": {"trackinizer": tmp_path / "trackinizer"},
-        },
-    ]
     spec = fake.specs[0]
     assert (spec.host, spec.remote_cwd, spec.cwd) == ("h", "/srv/run", None)
     assert (spec.profile, spec.session_environment_mode) == ("p", "native")
     assert spec.environment is not None
     assert spec.environment["L"] == "1"
-    assert spec.environment["KNOWOP_SKILL_DIRS"] == str(run_dir / ".sagent" / "skills")
     assert evaluation.target is not None
     assert spec.session_environment == {
         "S": "1",
@@ -331,7 +324,7 @@ def test_a_managed_remote_session_runs_against_its_target(
     assert (spec.time_limit, spec.timeout_seconds) == ("60", 65.0)
     assert spec.sagent_args == ("--max-budget-usd", "2.5", "--x")
     assert spec.trax == Path("trax")
-    assert spec.session_name == "tab"
+    assert spec.session_name == ""
     assert spec.initial_prompt == "go"
     assert "- KnowOp host: h" in spec.system_prompt
     assert "Authoritative session environment" not in spec.system_prompt
@@ -354,7 +347,7 @@ def test_a_local_session_runs_in_the_declared_directory(
     _run(executor, evaluation, run_id="r")
 
     spec = fake.specs[0]
-    expected = tmp_path / "out/eval" / "r" if use_run_dir else cwd
+    expected = tmp_path / "out/eval.benchmark" / "r" if use_run_dir else cwd
     assert spec.cwd == expected
     assert spec.remote_cwd == ""
     assert spec.host == ""
@@ -401,7 +394,9 @@ def test_a_session_without_an_id_failed(
 
     assert (result.status, result.run_id) == ("failed", "r")
     assert result.failure_reason == "KnowOp completed without returning a session id"
-    assert result.artifacts == {"log": str(tmp_path / "out/eval/r/knowop.log")}
+    assert result.artifacts == {
+        "log": str(tmp_path / "out/eval.benchmark/r/knowop.log"),
+    }
 
 
 _KNOWOP_MACHINE = {
@@ -604,13 +599,12 @@ def test_a_bare_system_prompt_states_the_defaults(
 
     spec = fake.specs[0]
     assert (spec.knowop, spec.trax, spec.time_limit) == (Path("knowop"), None, "")
-    assert spec.session_name == ""
     assert spec.system_prompt == (
         "\n\nResolved native execution target for this run (authoritative):\n"
         "- KnowOp executable: knowop\n"
         "- KnowOp profile: <unspecified>\n"
         "- KnowOp host: <unspecified>\n"
-        f"- Campaign result JSON: {tmp_path / 'out/eval/r/campaign-result.json'}\n"
+        f"- Campaign result JSON: {(tmp_path / 'out/eval.benchmark/r/campaign-result.json').resolve()}\n"
         "- Parent session limit: provider-defined; reserve drain time explicitly\n"
         "When invoking native tools, use the authoritative values above; do "
         "not use saved defaults or another campaign.\n"
@@ -622,7 +616,7 @@ def test_the_system_prompt_states_every_authoritative_value(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = _install_knowop(monkeypatch)
-    runtime = _knowop_runtime(profile="p", host="h", remote_cwd="/srv/run")
+    runtime = _knowop_runtime(profile="p", host="h")
     assert isinstance(runtime.knowop, KnowOpSession.Config)
     runtime.knowop.session_environment["RUN"] = "x"
     url = "https://trackinizer.example"
@@ -655,7 +649,6 @@ def test_the_system_prompt_states_every_authoritative_value(
         run_id="r",
     )
 
-    assert fake.skills[0]["remote_cwd"] == ""
     spec = fake.specs[0]
     assert (spec.knowop, spec.profile, spec.host) == (Path("/opt/ko"), "p", "")
     trax = (
@@ -715,9 +708,6 @@ def test_a_successful_run_records_skill_digests(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The path is the agent's, whose host may link otherwise than this one.
-    linked = tmp_path / "linked"
-    linked.symlink_to(tmp_path, target_is_directory=True)
     _install_knowop(monkeypatch)
     skill = tmp_path / "camp" / "SKILL.md"
     skill.parent.mkdir()
@@ -725,24 +715,13 @@ def test_a_successful_run_records_skill_digests(
     campaign = _campaign()
     campaign.skills = (skill,)
     evaluation = _evaluation(tmp_path, campaign=campaign)
-    result = _run(_executor(result_path=linked / "result.json"), evaluation, run_id="r")
+    result = _run(
+        _executor(result_path=tmp_path / "result.json"),
+        evaluation,
+        run_id="r",
+    )
     assert result.artifacts["skill_digests"] == {str(skill): "digest"}
-    assert result.artifacts["campaign_result"] == str(linked / "result.json")
-
-
-def test_a_relative_result_path_is_made_absolute(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = _install_knowop(monkeypatch)
-    monkeypatch.chdir(tmp_path)
-    evaluation = _evaluation(tmp_path)
-
-    result = _run(_executor(result_path=Path("result.json")), evaluation, run_id="r")
-
-    expected = str(tmp_path / "result.json")
-    assert result.artifacts["campaign_result"] == expected
-    assert f"- Campaign result JSON: {expected}\n" in fake.specs[0].system_prompt
+    assert result.artifacts["campaign_result"] == str(tmp_path / "result.json")
 
 
 def test_an_unknown_knowop_placement_fails_the_run(

@@ -53,6 +53,16 @@ def test_scalar_comparison_can_use_lower_is_better() -> None:
     assert report.winner == "a"
 
 
+def test_equal_means_have_no_winner() -> None:
+    report = build_comparison(
+        [_receipt("baseline", 0.5), _receipt("systemone", 0.5)],
+        metric="score",
+        higher_is_better=True,
+    )
+    assert report.complete is True
+    assert report.winner is None
+
+
 def test_non_finite_values_are_not_observations() -> None:
     report = build_comparison(
         [_receipt("a", math.inf), _receipt("b", 2.0)],

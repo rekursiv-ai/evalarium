@@ -35,10 +35,13 @@ class EvaluationComparison:
         """The best evaluation by mean metric, if the comparison is complete."""
         if not self.rows or not self.complete:
             return None
-        return (max if self.higher_is_better else min)(
+        best = (max if self.higher_is_better else min)(
             self.rows,
             key=lambda row: row[1],
-        )[0]
+        )
+        if sum(row[1] == best[1] for row in self.rows) != 1:
+            return None
+        return best[0]
 
     def as_dict(self) -> dict[str, PlainTree]:
         """Serialize this comparison.

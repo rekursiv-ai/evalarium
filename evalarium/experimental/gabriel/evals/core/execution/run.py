@@ -1,5 +1,4 @@
 """Run one made evaluation and write its local receipt."""
-# pyright: reportAny=false, reportExplicitAny=false, reportUnknownArgumentType=false, reportUnknownMemberType=false, reportUnknownVariableType=false
 
 from __future__ import annotations
 
@@ -14,14 +13,20 @@ from treekle import PlainTree, from_plain
 from evalarium.experimental.gabriel.evals.core.evidence.candidates import (
     CandidateManifest,
 )
+from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ComponentContext,
     ExecutionResult,
 )
 from evalarium.experimental.gabriel.evals.core.execution.executors.benchmark import (
     BenchmarkRunExecutor,
 )
-from evalarium.experimental.gabriel.evals.core.execution.prepare import prepare_run
-from evalarium.experimental.gabriel.shared.lib.native import checkout_revision
+from evalarium.experimental.gabriel.evals.core.execution.prepare import (
+    prepare_run,
+)
+from evalarium.experimental.gabriel.shared.lib.native import (
+    checkout_revision,
+)
 
 
 if TYPE_CHECKING:
@@ -29,8 +34,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
-    from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
     from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+        BenchmarkRunner,
         PreparedRun,
     )
     from evalarium.experimental.gabriel.shared.lib.records import PlainRecord
@@ -55,10 +60,51 @@ def run_evaluation(
         output directory when one is set.
 
     """
-    if evaluation.launches_sagent and evaluation.executor is None:
-        raise ValueError(
-            "run_evaluation() requires an executor when it starts Sagent",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
-        )
+    resolved_run_id = run_id or f"{evaluation.name}-{uuid.uuid4().hex[:8]}"
+    effective_output_dir = output_dir or evaluation.output_dir
+    receipts: dict[str, RunReceipt] = {}
+    duplicate_names = evaluation.campaigns.keys() & evaluation.benchmarks.keys()
+    for kind, components in (
+        ("campaign", evaluation.campaigns),
+        ("benchmark", evaluation.benchmarks),
+    ):
+        for name, component in components.items():
+            child_id = f"{resolved_run_id}-{kind}-{name}"
+            key = f"{kind}:{name}" if name in duplicate_names else name
+            child = evaluation.component_contexts[kind, name]
+            try:
+                receipts[key] = _run_component(
+                    child,
+                    run_id=child_id,
+                    output_dir=effective_output_dir,
+                )
+            except Exception as error:  # noqa: BLE001 -- A failed child does not block its siblings.
+                failed = RunReceipt(
+                    campaign_id=component.name,
+                    eval_id=child.name,
+                    run_id=child_id,
+                    status="failed",
+                    failure_reason=f"{type(error).__name__}: {error}",
+                )
+                receipts[key] = failed
+                if effective_output_dir is not None:
+                    effective_output_dir.mkdir(parents=True, exist_ok=True)
+                    failed.write(effective_output_dir / f"{child_id}.json")
+    return _aggregate_bound_receipts(
+        evaluation,
+        receipts,
+        run_id=resolved_run_id,
+        output_dir=effective_output_dir,
+    )
+
+
+def _run_component(
+    evaluation: ComponentContext,
+    *,
+    run_id: str | None,
+    output_dir: Path | None,
+) -> RunReceipt:
+    """Execute one isolated evaluation context and emit its receipt."""
     resolved_run_id = run_id or f"{evaluation.name}-{uuid.uuid4().hex[:8]}"
     native_revisions = {
         owner: revision
@@ -140,7 +186,68 @@ def run_evaluation(
     )
 
 
-__all__ = ["run_evaluation"]
+def _aggregate_bound_receipts(
+    evaluation: Evaluation,
+    receipts: dict[str, RunReceipt],
+    *,
+    run_id: str,
+    output_dir: Path | None,
+) -> RunReceipt:
+    """Create the parent receipt without flattening child execution state."""
+    statuses = tuple(receipt.status for receipt in receipts.values())
+    if any(status == "failed" for status in statuses):
+        status = "failed"
+    elif all(status in {"complete", "completed", "dry_run"} for status in statuses):
+        status = "dry_run" if "dry_run" in statuses else "complete"
+    else:
+        status = "incomplete"
+    metrics: dict[str, PlainTree] = {}
+    native_ids: dict[str, str] = {}
+    for name, receipt in receipts.items():
+        metrics.update(
+            {f"{name}.{key}": value for key, value in receipt.metrics.items()},
+        )
+        native_ids.update(
+            {f"{name}.{key}": value for key, value in receipt.native_ids.items()},
+        )
+    result = RunReceipt(
+        campaign_id=evaluation.name,
+        run_id=run_id,
+        status=status,
+        eval_id=evaluation.name,
+        native_ids=native_ids,
+        metrics=metrics,
+        artifacts={
+            "component_receipts": {
+                name: receipt.as_dict() for name, receipt in receipts.items()
+            },
+        },
+        failure_reason=next(
+            (
+                receipt.failure_reason
+                for receipt in receipts.values()
+                if receipt.failure_reason is not None
+            ),
+            None,
+        ),
+        provenance={
+            "base_config_sha256": evaluation.base_config_sha256,
+            "resolved_config_sha256": evaluation.resolved_config_sha256,
+            "components": {
+                name: {"run_id": receipt.run_id, "eval_id": receipt.eval_id}
+                for name, receipt in receipts.items()
+            },
+        },
+    )
+    if output_dir is not None:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        result.write(output_dir / f"{run_id}.json")
+    return result
+
+
+__all__ = [
+    "run_evaluation",
+]
 
 
 def _run_trackinizer_phases(
@@ -200,7 +307,7 @@ def _merge_results(
 
 
 def _finalize_receipt(
-    evaluation: Evaluation,
+    evaluation: ComponentContext,
     prepared_run: PreparedRun,
     execution: ExecutionResult,
     *,
@@ -265,7 +372,7 @@ def _finalize_receipt(
 
 
 def _execute_session(
-    evaluation: Evaluation,
+    evaluation: ComponentContext,
     prepared_run: PreparedRun,
 ) -> ExecutionResult:
     """Run the injected Sagent backend."""
@@ -277,15 +384,15 @@ def _execute_session(
     return executor.execute(prepared_run, run_id=prepared_run.run_id)
 
 
-def _benchmark_executor(evaluation: Evaluation) -> BenchmarkRunExecutor:
+def _benchmark_executor(evaluation: ComponentContext) -> BenchmarkRunner:
     """Return the injected benchmark runner, or the default runner."""
-    if isinstance(evaluation.executor, BenchmarkRunExecutor):
-        return evaluation.executor
+    if evaluation.benchmark_executor is not None:
+        return evaluation.benchmark_executor
     return BenchmarkRunExecutor.Config().make()
 
 
 def _execute_declared(
-    evaluation: Evaluation,
+    evaluation: ComponentContext,
     prepared_run: PreparedRun,
 ) -> ExecutionResult:
     """Run the Sagent session and benchmarks declared on this evaluation."""

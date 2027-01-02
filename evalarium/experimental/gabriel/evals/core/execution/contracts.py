@@ -7,13 +7,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from configgle import Makeable
 from treekle import PlainTree
 
 from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.shared.lib.records import PlainRecord
+from evalarium.experimental.gabriel.shared.prompts import Prompt
 from evalarium.experimental.gabriel.shared.runtime import (
+    EvaluationRuntime,
     ExecutionBudget,
     KnowOpSession,
     SagentModel,
@@ -137,13 +140,26 @@ class ExecutionResult:
 
 
 class Executor(Protocol):
-    """Backend that performs one resolved evaluation run."""
+    """Backend that performs a prepared run."""
 
     launches_sagent: bool
-    """Whether this executor starts a Sagent session."""
 
     def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
-        """Run one prepared evaluation and return its execution result."""
+        """Run the prepared workload."""
+        ...
+
+
+class BenchmarkRunner(Protocol):
+    """Backend that runs the panels of a prepared benchmark."""
+
+    def execute(
+        self,
+        prepared_run: PreparedRun,
+        *,
+        run_id: str,
+        candidate: Mapping[str, PlainTree] | None = None,
+    ) -> ExecutionResult:
+        """Measure the benchmark, optionally using its own session result."""
         ...
 
 
@@ -153,6 +169,81 @@ class Collector(Protocol):
     def collect(self, execution: ExecutionResult, *, run_id: str) -> ExecutionResult:
         """Normalize one execution into the result the receipt records."""
         ...
+
+
+@dataclass(slots=True, kw_only=True)
+class ComponentSettings:
+    """Evaluation-owned settings for one named component."""
+
+    runtime: EvaluationRuntime.Config = field(default_factory=EvaluationRuntime.Config)
+    """Runtime settings for this component."""
+
+    prompt: Makeable[Prompt] | None = None
+    """Run prompt, appended after the catalog prompt for a campaign."""
+
+    session_skills: tuple[str, ...] = ()
+    """Native skills available during this component's run."""
+
+    inputs: tuple[Path, ...] = ()
+    """Input files recorded in the component's provenance."""
+
+    session: Makeable[Executor] | None = None
+    """Session backend. Campaigns default to KnowOp."""
+
+    collector: Makeable[Collector] | None = None
+    """Optional collector for this component's result."""
+
+    session_paths: dict[str, str] = field(default_factory=dict[str, str])
+    """Session names mapped to relative output directories."""
+
+
+@dataclass(slots=True, kw_only=True)
+class BenchmarkSettings(ComponentSettings):
+    """Evaluation-owned settings specific to benchmark runs."""
+
+    executor: Makeable[BenchmarkRunner] | None = None
+    """Optional runner for the benchmark's panels."""
+
+
+@dataclass(slots=True, kw_only=True)
+class ComponentContext:
+    """Execution state for one declared campaign or benchmark."""
+
+    name: str
+    campaigns: Mapping[str, Campaign]
+    benchmarks: tuple[Benchmark, ...]
+    runtime: EvaluationRuntime
+    executor: Executor | None
+    benchmark_executor: BenchmarkRunner | None
+    collector: Collector | None
+    prompt: Prompt | None
+    inputs: tuple[Path, ...]
+    skills: tuple[str, ...]
+    session_paths: Mapping[str, str]
+    output_dir: Path | None
+    base_config_sha256: str
+    resolved_config_sha256: str
+    trackinizer_adapter: object | None = None
+
+    @property
+    def launches_sagent(self) -> bool:
+        """Whether this component starts a Sagent session."""
+        return self.executor is not None and self.executor.launches_sagent
+
+    @property
+    def target(self) -> TrackinizerGraph | None:
+        """Trackinizer graph selected for this component."""
+        return self.runtime.trackinizer.graph
+
+    @property
+    def budget(self) -> ExecutionBudget:
+        """Execution budget for this component."""
+        return self.runtime.budget
+
+    @property
+    def sagent(self) -> SagentModel:
+        """Sagent settings for this component."""
+        return self.runtime.sagent
 
 
 __all__ = ["Collector", "ExecutionResult", "Executor", "PreparedRun"]

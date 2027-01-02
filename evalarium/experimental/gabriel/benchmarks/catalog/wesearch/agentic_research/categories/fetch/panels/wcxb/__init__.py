@@ -1,0 +1,1 @@
+"""WCXB fetch panel."""

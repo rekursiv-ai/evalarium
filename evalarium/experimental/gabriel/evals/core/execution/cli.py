@@ -6,8 +6,8 @@ overrides with ``configgle.apply_overrides``, runs it, and writes a
 
 Examples:
   python -m evalarium.experimental.gabriel.evals.core.execution \
-      evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments.wcxb \
-      --override runtime.budget.max_cost_usd=2.0 --output-dir /opt/scratch/runs/pilot-out
+      evalarium.experimental.gabriel.evals.catalog.wesearch_example.experiments.baseline \
+      --output-dir /opt/scratch/runs/pilot-out
 
 """
 
@@ -24,6 +24,10 @@ from configgle import apply_overrides
 from configgle.launch import resolve_config
 
 from evalarium.experimental.gabriel.evals.core import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    BenchmarkSettings,
+    ComponentSettings,
+)
 from evalarium.experimental.gabriel.evals.core.execution.local import (
     apply_local_runtime,
 )
@@ -173,7 +177,31 @@ def _configure(
 ) -> tuple[Evaluation.Config, LocalRuntimeData | None, Path | None]:
     """Resolve a factory, apply overrides, load local runtime once, and resolve output."""
     config = _evaluation(factory_path)
-    apply_overrides(config, list(overrides))
+    for override in overrides:
+        path, separator, raw = override.partition("=")
+        group, _, suffix = path.partition(".")
+        if group not in {"campaign_settings", "benchmark_settings"}:
+            apply_overrides(config, [override])
+            continue
+        name, _, field = suffix.partition(".runtime.")
+        if not separator or not name or not field:
+            raise ValueError(
+                f"Expected a component runtime override, got {override!r}. "
+                "Use <settings map>.<component>.runtime.<field>=<value>.",
+            )
+        if group == "campaign_settings" and name in config.campaigns:
+            runtime = config.campaign_settings.setdefault(
+                name,
+                ComponentSettings(),
+            ).runtime
+        elif group == "benchmark_settings" and name in config.benchmarks:
+            runtime = config.benchmark_settings.setdefault(
+                name,
+                BenchmarkSettings(),
+            ).runtime
+        else:
+            raise ValueError(f"Unknown component in override {override!r}")
+        apply_overrides(runtime, [f"{field}={raw}"])
     stamp_run_identity(config, factory_path)
     config = config.finalized()
     local = load_local_runtime(local_runtime) if local_runtime is not None else None
@@ -213,7 +241,11 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         action="append",
         default=[],
         metavar="PATH=VALUE",
-        help="Override a nested config field (repeatable).",
+        help=(
+            "Override a config field (repeatable). For component runtime overrides, "
+            "use campaign_settings.<name>.runtime.<field> or "
+            "benchmark_settings.<name>.runtime.<field>."
+        ),
     )
     parser.add_argument(
         "--local-runtime",

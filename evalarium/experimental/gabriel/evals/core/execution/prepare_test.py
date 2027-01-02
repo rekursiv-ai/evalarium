@@ -8,7 +8,10 @@ from configgle import Fig
 from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
-from evalarium.experimental.gabriel.evals.core.execution.contracts import PreparedRun
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ComponentSettings,
+    PreparedRun,
+)
 from evalarium.experimental.gabriel.evals.core.execution.prepare import (
     bind_trackinizer_adapter,
     checkout_pythonpath,
@@ -133,9 +136,13 @@ def test_prepare_run_records_prompt_skills_inputs_and_session_paths(
     config = Evaluation.Config()
     config.name = "prepared"
     config.campaigns["campaign"] = campaign
-    config.inputs = (extra, tmp_path / "absent.json")
-    config.session_paths["DATA"] = "data"
-    evaluation = Evaluation(config, output_dir=tmp_path / "out")
+    config.campaign_settings["campaign"] = ComponentSettings()
+    config.campaign_settings["campaign"].inputs = (extra, tmp_path / "absent.json")
+    config.campaign_settings["campaign"].session_paths["DATA"] = "data"
+    evaluation = Evaluation(config, output_dir=tmp_path / "out").component_contexts[
+        "campaign",
+        "campaign",
+    ]
     evaluation.runtime.repositories["sagent"] = tmp_path / "sagent"
     (tmp_path / "sagent" / ".venv" / "lib" / "python3.14" / "site-packages").mkdir(
         parents=True,
@@ -169,18 +176,22 @@ def test_prepare_run_falls_back_when_launcher_env_is_incomplete(tmp_path: Path) 
     config = Evaluation.Config()
     config.name = "fallback"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
-    evaluation = Evaluation(config, output_dir=tmp_path)
+    config.campaign_settings["campaign"] = ComponentSettings()
+    evaluation = Evaluation(config, output_dir=tmp_path).component_contexts[
+        "campaign",
+        "campaign",
+    ]
     evaluation.runtime.launcher_environment_required = ("MISSING_REQUIRED",)
     prepared = prepare_run(evaluation, run_id="r")
     assert prepared.run_id == "r"
-    assert prepared.output_dir == tmp_path / "fallback" / "r"
+    assert prepared.output_dir == tmp_path / "fallback.campaign" / "r"
 
 
 def test_bind_trackinizer_adapter_skips_library_runs() -> None:
     config = Evaluation.Config()
     config.name = "library"
-    config.benchmarks = (Benchmark.Config(),)
-    evaluation = Evaluation(config)
+    config.benchmarks = {"bench": Benchmark.Config()}
+    evaluation = Evaluation(config).component_contexts["benchmark", "bench"]
     assert bind_trackinizer_adapter(evaluation) is None
     assert evaluation.trackinizer_adapter is None
 
@@ -211,10 +222,11 @@ def test_bind_trackinizer_adapter_uses_the_declared_factory() -> None:
     config = Evaluation.Config()
     config.name = "factory"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
+    config.campaign_settings["campaign"] = ComponentSettings()
     runtime = EvaluationRuntime.Config()
     runtime.trackinizer.adapter_factory = _Adapter.Config()
-    config.runtime = runtime
-    evaluation = Evaluation(config)
+    config.campaign_settings["campaign"].runtime = runtime
+    evaluation = Evaluation(config).component_contexts["campaign", "campaign"]
 
     adapter = bind_trackinizer_adapter(evaluation)
 
@@ -226,12 +238,13 @@ def test_bind_trackinizer_adapter_builds_the_default_adapter() -> None:
     config = Evaluation.Config()
     config.name = "default"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
+    config.campaign_settings["campaign"] = ComponentSettings()
     runtime = EvaluationRuntime.Config()
     graph = TrackinizerGraph.Config()
     graph.name = "baseline"
     runtime.trackinizer.graph = graph
-    config.runtime = runtime
-    evaluation = Evaluation(config)
+    config.campaign_settings["campaign"].runtime = runtime
+    evaluation = Evaluation(config).component_contexts["campaign", "campaign"]
 
     adapter = bind_trackinizer_adapter(evaluation)
 

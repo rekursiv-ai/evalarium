@@ -22,6 +22,10 @@ from evalarium.experimental.gabriel.benchmarks.core.manifest.facts import (
     PanelDefinition,
 )
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    BenchmarkSettings,
+    ComponentContext,
+)
 from evalarium.experimental.gabriel.evals.core.execution.executors.benchmark import (
     BenchmarkRunExecutor,
 )
@@ -199,23 +203,25 @@ def _evaluation(
     *,
     benchmark: Benchmark.Config | None = None,
     benchmarks: tuple[Benchmark.Config, ...] = (),
-) -> Evaluation:
+) -> ComponentContext:
     config = Evaluation.Config()
     config.name = "bench-eval"
     attached = list(benchmarks)
     if benchmark is not None:
         attached.append(benchmark)
-    config.benchmarks = tuple(attached)
-    config.executor = executor
+    config.benchmarks = {item.name: item for item in attached}
+    config.benchmark_settings = {
+        name: BenchmarkSettings(executor=executor) for name in config.benchmarks
+    }
     executor.runtime.setdefault("mode", "test")
-    evaluation = config.make()
-    evaluation.output_dir = tmp_path / "runs"
-    return evaluation
+    evaluation = Evaluation(config, output_dir=tmp_path / "runs")
+    context = next(iter(evaluation.component_contexts.values()))
+    return replace(context, benchmarks=tuple(evaluation.benchmarks.values()))
 
 
-def _executes(run: Evaluation) -> BenchmarkRunExecutor:
-    assert isinstance(run.executor, BenchmarkRunExecutor)
-    return run.executor
+def _executes(run: ComponentContext) -> BenchmarkRunExecutor:
+    assert isinstance(run.benchmark_executor, BenchmarkRunExecutor)
+    return run.benchmark_executor
 
 
 def test_a_named_benchmark_runs_its_panels(tmp_path: Path) -> None:

@@ -64,8 +64,8 @@ def test_provide_session_skills_installs_catalog_native_and_campaign_skills(
     assert provided.sources
     assert str(skills / "evalarium" / "SKILL.md") in provided.sources
     assert (skills / "evalarium" / "SKILL.md").is_file()
-    assert (skills / "evalarium-evaluation" / "SKILL.md").is_file()
-    assert (skills / "evalarium-record" / "SKILL.md").is_file()
+    assert not (skills / "evalarium-evaluation" / "SKILL.md").exists()
+    assert not (skills / "evalarium-record" / "SKILL.md").exists()
     assert (skills / "trax" / "SKILL.md").is_file()
     assert (skills / "trax" / "experiment" / "SKILL.md").is_file()
     assert (

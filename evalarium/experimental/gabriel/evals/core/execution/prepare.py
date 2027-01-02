@@ -20,8 +20,12 @@ from evalarium.experimental.gabriel.shared.prompts import load_prompts
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
-    from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+    from evalarium.experimental.gabriel.campaigns.core.campaign import (
+        Campaign,
+    )
+    from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+        ComponentContext,
+    )
     from evalarium.experimental.gabriel.shared.prompts import Prompt
 
 
@@ -121,7 +125,7 @@ def input_digests(
 
 
 def prepare_run(
-    evaluation: Evaluation,
+    evaluation: ComponentContext,
     *,
     run_id: str,
     native_revisions: Mapping[str, str] | None = None,
@@ -160,6 +164,7 @@ def prepare_run(
         / evaluation.name
         / run_id
     )
+    digests = input_digests(evaluation.inputs, evaluation.campaigns)
     prepared_run = PreparedRun(
         campaigns=evaluation.campaigns,
         run_id=run_id,
@@ -177,7 +182,7 @@ def prepare_run(
         native_revisions=dict(native_revisions or {}),
         native_repositories=dict(runtime.repositories),
         selected_target=evaluation.target,
-        input_digests=input_digests(evaluation.config.inputs, evaluation.campaigns),
+        input_digests=digests,
         base_config_sha256=evaluation.base_config_sha256,
         resolved_config_sha256=evaluation.resolved_config_sha256,
         knowop=runtime.knowop,
@@ -236,7 +241,7 @@ def checkout_pythonpath(repositories: Mapping[str, Path]) -> str:
     return os.pathsep.join([*roots, *packages])
 
 
-def bind_trackinizer_adapter(evaluation: Evaluation) -> object | None:
+def bind_trackinizer_adapter(evaluation: ComponentContext) -> object | None:
     """Build the Trackinizer adapter for a Sagent evaluation.
 
     Args:

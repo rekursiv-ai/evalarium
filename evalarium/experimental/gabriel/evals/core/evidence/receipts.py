@@ -57,6 +57,24 @@ class RunReceipt:
         payload = plain_dict(self)
         return {"schema": "rekursiv.run_receipt.v1", **payload}
 
+    def component(self, name: str) -> RunReceipt:
+        """Read one named component's receipt from an evaluation receipt.
+
+        Args:
+          name: Component key stored on the parent receipt.
+
+        Returns:
+          receipt: The child receipt for that component.
+
+        """
+        components = self.artifacts.get("component_receipts")
+        payload = components.get(name) if isinstance(components, dict) else None
+        if payload is None:
+            raise ValueError(f"evaluation receipt has no component {name!r}")
+        if not isinstance(payload, dict):
+            raise TypeError(f"invalid receipt for component {name!r}")
+        return self.from_dict(payload)
+
     @classmethod
     def from_dict(cls, data: Mapping[str, PlainTree]) -> RunReceipt:
         """Read a receipt ``as_dict`` wrote.

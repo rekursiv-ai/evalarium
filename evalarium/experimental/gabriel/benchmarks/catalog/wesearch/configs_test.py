@@ -1,4 +1,4 @@
-from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.native import (
+from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.categories.fetch.panels.wcxb.native import (
     WcxbEvaluator,
     WcxbExecutor,
 )
@@ -6,7 +6,7 @@ from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.configs import (
     agentic_research,
     web_knowledge_access,
 )
-from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native import (
+from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native import (
     WebMainBenchEvaluator,
     WebMainBenchExecutor,
 )

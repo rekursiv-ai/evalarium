@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native import (
+from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native import (
     WebMainBenchEvaluator,
     WebMainBenchExecutor,
     _extract_cases,
@@ -49,11 +49,11 @@ def test_executor_reports_unavailable_when_local_assets_are_missing(
         del component
 
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.ensure_component_assets",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.ensure_component_assets",
         skip_download,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.find_asset",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.find_asset",
         missing_asset,
     )
     panel = PanelDefinition(name="webmainbench", objective="extract page text")
@@ -78,7 +78,7 @@ def test_executor_reports_unavailable_when_download_fails(
         raise OSError("offline")
 
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.ensure_component_assets",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.ensure_component_assets",
         fail_download,
     )
     panel = PanelDefinition(name="webmainbench", objective="extract page text")
@@ -195,15 +195,15 @@ def test_executor_extracts_declared_cases(
         return inputs if relative[-1] == "inputs.jsonl" else gold
 
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.ensure_component_assets",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.ensure_component_assets",
         _skip_download,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.find_asset",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.find_asset",
         find_slice,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.require_memory_headroom",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.require_memory_headroom",
         _skip_memory,
     )
     panel = PanelDefinition(name="webmainbench", objective="extract page text")
@@ -249,15 +249,15 @@ def test_executor_reports_unavailable_without_wesearch(
         del repository
 
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.ensure_component_assets",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.ensure_component_assets",
         _skip_download,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.find_asset",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.find_asset",
         find_asset,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.ensure_wesearch_on_path",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.ensure_wesearch_on_path",
         missing_wesearch,
     )
     panel = PanelDefinition(name="webmainbench", objective="extract page text")
@@ -287,19 +287,19 @@ def test_executor_reports_import_and_memory_failures(
         return tmp_path
 
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.ensure_component_assets",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.ensure_component_assets",
         _skip_download,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.find_asset",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.find_asset",
         find_asset,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.ensure_wesearch_on_path",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.ensure_wesearch_on_path",
         present_wesearch,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native.require_memory_headroom",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native.require_memory_headroom",
         _skip_memory,
     )
     panel = PanelDefinition(name="webmainbench", objective="extract page text")
@@ -309,7 +309,7 @@ def test_executor_reports_import_and_memory_failures(
         raise ImportError("missing html_to_text")
 
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native._extract_cases",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native._extract_cases",
         fail_import,
     )
     imported = WebMainBenchExecutor(WebMainBenchExecutor.Config()).execute_panel(
@@ -327,7 +327,7 @@ def test_executor_reports_import_and_memory_failures(
         raise MemoryError("low memory")
 
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.native._extract_cases",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.web_knowledge_access.categories.retrieval.panels.webmainbench.native._extract_cases",
         fail_memory,
     )
     memory = WebMainBenchExecutor(WebMainBenchExecutor.Config()).execute_panel(

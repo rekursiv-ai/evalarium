@@ -10,6 +10,7 @@ from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.batch import EvaluationRunner
 from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ComponentSettings,
     ExecutionResult,
     PreparedRun,
 )
@@ -37,7 +38,7 @@ def _evaluation(name: str, *, status: str = "complete") -> Evaluation.Config:
     config.campaigns["c"] = Campaign.Config(name="c")
     executor = _NoOpExecutor.Config()
     executor.status = status
-    config.executor = executor
+    config.campaign_settings["c"] = ComponentSettings(session=executor)
     return config
 
 
@@ -54,6 +55,23 @@ def test_runner_sequences_complete_configs(tmp_path: Path) -> None:
     assert (tmp_path / "evaluation-one-r1.json").is_file()
 
 
+def test_runner_records_a_raised_evaluation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("runner boom")
+
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.evals.core.execution.batch.run_evaluation",
+        boom,
+    )
+    result = EvaluationRunner.run((_evaluation("bad"),), output_dir=tmp_path)
+
+    assert result.status == "failed"
+    assert result.executions[0].failure_reason == "runner boom"
+
+
 def test_runner_records_a_failed_child(tmp_path: Path) -> None:
     result = EvaluationRunner.run(
         (_evaluation("bad", status="boom"),),
@@ -61,7 +79,7 @@ def test_runner_records_a_failed_child(tmp_path: Path) -> None:
     )
 
     assert result.status == "failed"
-    assert result.executions[0].failure_reason == "native failure"
+    assert result.executions[0].failure_reason == "RuntimeError: native failure"
 
 
 def test_runner_applies_one_local_runtime_per_config(tmp_path: Path) -> None:

@@ -8,7 +8,7 @@ native repository skills
     Trackinizer, KnowOp, PriML, Configgle, Sagent
         ↓ used by
 Evalarium catalog skills
-    evalarium, evalarium-evaluation, evalarium-record
+    evalarium
         ↓ used by
 campaign procedure
     prompt for one campaign swarm
@@ -28,48 +28,45 @@ skills/
 ## 1. Native repository skills
 
 These belong to the other Rekursiv repositories. They teach native tools:
-Trax records, KnowOp launch and jobs, PriML experiments, Configgle configs,
-Sagent watching.
+Trax records, KnowOp launch and jobs, PriML experiments, and Configgle configs.
 
 Evalarium catalogs them in [`core/native.py`](core/native.py).
 It does not rewrite them.
 
 | Owner | Skills |
 | --- | --- |
-| Trackinizer | `trax` and the per-record skills under `trax/` |
-| KnowOp | `agent`, `agent-tasks`, `jobs`, `pr`, `report-status`, `shell` |
+| Trackinizer | `trax`, `trax-experiment`, `trax-belief`, `trax-issue`, `trax-codechange`, `trax-paper`, `trax-agentsession`, `trax-webresult`, `trax-websearch` |
+| KnowOp | `knowop-run`, `agent-tasks`, `knowop-job`, `pr`, `report-status`, `knowop-connect` |
 | PriML | `priml`, `bit-for-bit` |
 | Configgle | `configgle` |
-| Sagent | `watch` |
+| Sagent | no native skill registered by Evalarium |
 
 Treekle and WeSearch currently ship no `SKILL.md`.
 
-## 2. Evalarium catalog skills
+Sagent's `watch` skill is not in Evalarium's native registry, so Evalarium does
+not provision it through `core/provide.py`.
 
-These belong to Evalarium. They teach an agent how to use or edit Evalarium
-itself.
+## 2. Evalarium catalog skill
+
+Evalarium has one swarm-facing catalog skill:
 
 | Skill | File | Invoke when |
 | --- | --- | --- |
-| `evalarium` | [`catalog/evalarium/SKILL.md`](catalog/evalarium/SKILL.md) | Defining, editing, or reviewing a campaign, benchmark, or evaluation |
-| `evalarium-evaluation` | [`catalog/evalarium-evaluation/SKILL.md`](catalog/evalarium-evaluation/SKILL.md) | Launching, inspecting, repeating, or comparing evaluations |
-| `evalarium-record` | [`catalog/evalarium-record/SKILL.md`](catalog/evalarium-record/SKILL.md) | Recording an Evalarium campaign or evaluation in Trackinizer |
+| `evalarium` | [`catalog/evalarium/SKILL.md`](catalog/evalarium/SKILL.md) | Creating a treatment, editing `experiments.py`, launching/comparing configs, reading receipts, or recording results |
 
-These skills point at native skills. They do not restate Trax, PriML, or
-KnowOp procedure.
+It owns the complete Evalarium workflow: treatment authoring, independent
+execution, receipt comparison, and Trackinizer recording. It points at native
+skills rather than restating Trax, PriML, KnowOp, or Configgle procedure.
 
 ## 3. Campaign skills
 
 A campaign ships a campaign `SKILL.md` only when it has a procedure that
 is not already a catalog skill or a native skill. The campaign prompt owns
-the swarm procedure. Recording uses `evalarium-record`.
+the swarm procedure. Recording uses the `evalarium` skill.
 
 `Campaign.Config.skills` remains available for that campaign procedure.
-Launch installs those files with the Evalarium catalog skills and the
+Launch installs those files with the Evalarium catalog skill and the
 evaluation's declared native skills.
-
-`evalarium-record` owns the outer Evalarium Experiment and the links to
-nested native records. Trax and PriML still own the native commands.
 
 ## 4. Evaluation skills
 
@@ -85,7 +82,7 @@ launch provides to Sagent.
 `core/native.py` names the native skills Evalarium can provide.
 `core/provide.py` copies those files from the evaluation's local checkout
 when that checkout is named, otherwise it fetches them from GitHub `main`
-into the operator cache, and installs the catalog skills, the evaluation's
+into the operator cache, and installs the catalog skill, the evaluation's
 declared native skills, and any campaign skill files onto the Sagent load
 path.
 

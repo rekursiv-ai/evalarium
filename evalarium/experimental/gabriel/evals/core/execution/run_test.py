@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import json
 
@@ -8,14 +8,20 @@ from configgle import Fig
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark, Panel
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
+    Benchmark,
+    Panel,
+)
 from evalarium.experimental.gabriel.campaigns.core.adapters.trackinizer.environment import (
     TrackinizerAdapter,
 )
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
+from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.evals.core.execution.batch import EvaluationRunner
 from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    BenchmarkSettings,
+    ComponentSettings,
     ExecutionResult,
 )
 from evalarium.experimental.gabriel.evals.core.execution.executors.benchmark import (
@@ -32,6 +38,7 @@ from evalarium.experimental.gabriel.evals.core.execution.prepare import (
     render_evaluation_prompt,
 )
 from evalarium.experimental.gabriel.evals.core.execution.run import (
+    _aggregate_bound_receipts,
     _execute_session,
     _run_trackinizer_phases,
     run_evaluation,
@@ -82,16 +89,148 @@ def _config(name: str) -> Evaluation.Config:
     config = Evaluation.Config()
     config.name = name
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
-    config.executor = NoOpExecutor.Config()
+    config.campaign_settings["campaign"] = ComponentSettings(
+        session=NoOpExecutor.Config(),
+    )
     return config
 
 
 def test_one_complete_evaluation_runs() -> None:
     evaluation = Evaluation(_config("one"))
-    assert prepare_run(evaluation, run_id="check").run_id == "check"
+    assert (
+        prepare_run(
+            evaluation.component_contexts["campaign", "campaign"],
+            run_id="check",
+        ).run_id
+        == "check"
+    )
     receipt = run_evaluation(evaluation, run_id="run")
     assert receipt.eval_id == "one"
     assert receipt.status == "complete"
+
+
+def test_named_campaigns_run_as_independent_child_receipts(tmp_path: Path) -> None:
+    config = Evaluation.Config(name="nested", benchmarks={})
+    config.campaigns["first"] = Campaign.Config(name="first")
+    config.campaigns["second"] = Campaign.Config(name="second")
+    config.campaign_settings["first"] = ComponentSettings(session=NoOpExecutor.Config())
+    config.campaign_settings["second"] = ComponentSettings(
+        session=NoOpExecutor.Config(),
+    )
+
+    evaluation = Evaluation(config, output_dir=tmp_path)
+    receipt = run_evaluation(
+        evaluation,
+        run_id="nested-run",
+    )
+
+    assert receipt.status == "complete"
+    component_receipts = cast(
+        dict[str, dict[str, object]],
+        receipt.artifacts["component_receipts"],
+    )
+    assert set(component_receipts) == {"first", "second"}
+    assert component_receipts["first"]["run_id"] == "nested-run-campaign-first"
+    assert component_receipts["second"]["run_id"] == "nested-run-campaign-second"
+    assert (tmp_path / "nested-run-campaign-first.json").is_file()
+    assert (tmp_path / "nested-run-campaign-second.json").is_file()
+    assert (tmp_path / "nested-run.json").is_file()
+    assert receipt.eval_id == "nested"
+    assert receipt.provenance["base_config_sha256"] == evaluation.base_config_sha256
+    assert (
+        receipt.provenance["resolved_config_sha256"]
+        == evaluation.resolved_config_sha256
+    )
+    components = receipt.provenance["components"]
+    assert isinstance(components, dict)
+    assert components["first"] == {
+        "run_id": "nested-run-campaign-first",
+        "eval_id": "nested.first",
+    }
+    assert receipt.component("first").run_id == "nested-run-campaign-first"
+
+
+def test_shared_component_names_keep_separate_receipts(tmp_path: Path) -> None:
+    config = Evaluation.Config(name="shared")
+    config.campaigns["same"] = Campaign.Config(name="same")
+    config.campaign_settings["same"] = ComponentSettings(session=NoOpExecutor.Config())
+    config.benchmarks = {"same": Benchmark.Config()}
+    receipt = run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="shared-run",
+    )
+
+    component_receipts = receipt.artifacts["component_receipts"]
+    assert isinstance(component_receipts, dict)
+    assert set(component_receipts) == {
+        "campaign:same",
+        "benchmark:same",
+    }
+    assert receipt.component("campaign:same").eval_id == "shared.campaign:same"
+    assert receipt.component("benchmark:same").eval_id == "shared.benchmark:same"
+
+
+def test_parent_receipt_keeps_child_metrics_and_status(tmp_path: Path) -> None:
+    config = Evaluation.Config(name="mixed")
+    config.campaigns["campaign"] = Campaign.Config(name="campaign")
+    failed = NoOpExecutor.Config()
+    failed.status = "failed"
+    config.campaign_settings["campaign"] = ComponentSettings(session=failed)
+    config.benchmarks = {"bench": Benchmark.Config()}
+    executor = BenchmarkRunExecutor.Config()
+    executor.dry_run = True
+    config.benchmark_settings["bench"] = BenchmarkSettings(executor=executor)
+    receipt = run_evaluation(
+        Evaluation(config, output_dir=tmp_path / "nested" / "out"),
+        run_id="mixed-run",
+    )
+
+    assert receipt.status == "failed"
+    assert receipt.component("campaign").status == "failed"
+    assert receipt.component("bench").status == "dry_run"
+    assert (tmp_path / "nested" / "out" / "mixed-run.json").is_file()
+
+
+def test_a_failed_campaign_does_not_block_its_sibling(tmp_path: Path) -> None:
+    config = Evaluation.Config(name="siblings")
+    config.campaigns["first"] = Campaign.Config(name="first")
+    config.campaigns["second"] = Campaign.Config(name="second")
+    config.campaign_settings["first"] = ComponentSettings(
+        session=_BoomExecutor.Config(),
+    )
+    config.campaign_settings["second"] = ComponentSettings(
+        session=NoOpExecutor.Config(),
+    )
+    receipt = run_evaluation(
+        Evaluation(config, output_dir=tmp_path),
+        run_id="siblings",
+    )
+
+    assert receipt.status == "failed"
+    assert receipt.component("first").status == "failed"
+    assert receipt.component("first").failure_reason == "RuntimeError: boom"
+    assert receipt.component("second").status == "complete"
+    assert (tmp_path / "siblings-campaign-second.json").is_file()
+
+
+def test_parent_receipt_creates_missing_output_directories(tmp_path: Path) -> None:
+    evaluation = Evaluation(_config("one"))
+    child = RunReceipt(
+        campaign_id="campaign",
+        eval_id="one.campaign",
+        run_id="child",
+        status="complete",
+    )
+    output_dir = tmp_path / "missing" / "receipts"
+    receipt = _aggregate_bound_receipts(
+        evaluation,
+        {"campaign": child},
+        run_id="parent",
+        output_dir=output_dir,
+    )
+
+    assert receipt.run_id == "parent"
+    assert (output_dir / "parent.json").is_file()
 
 
 def test_runner_executes_independent_evaluations() -> None:
@@ -130,7 +269,7 @@ def test_runner_applies_one_local_runtime_per_evaluation(tmp_path: Path) -> None
 
     receipt = result.executions[0].receipt
     assert receipt is not None
-    repositories = receipt.provenance["native_repositories"]
+    repositories = receipt.component("campaign").provenance["native_repositories"]
     assert isinstance(repositories, dict)
     assert repositories["priml"] == str(priml.resolve())
 
@@ -205,7 +344,7 @@ class _FailedExecutor:
 
 def test_runner_records_receipt_failure_reason(tmp_path: Path) -> None:
     config = _config("one")
-    config.executor = _FailedExecutor.Config()
+    config.campaign_settings["campaign"].session = _FailedExecutor.Config()
     result = EvaluationRunner.run((config,), output_dir=tmp_path)
     execution = result.executions[0]
 
@@ -241,8 +380,8 @@ def test_collector_failure_keeps_receipt(
 ) -> None:
     config = _config("collect")
     if execution_failed:
-        config.executor = _FailedExecutor.Config()
-    config.collector = _MissingResultCollector.Config()
+        config.campaign_settings["campaign"].session = _FailedExecutor.Config()
+    config.campaign_settings["campaign"].collector = _MissingResultCollector.Config()
 
     receipt = run_evaluation(config.make(), output_dir=tmp_path, run_id="collect")
 
@@ -256,7 +395,7 @@ def test_collector_failure_keeps_receipt(
 def test_runner_records_a_failed_evaluation(tmp_path: Path) -> None:
     output_dir = tmp_path / "nested" / "receipts"
     config = _config("one")
-    config.executor = _BoomExecutor.Config()
+    config.campaign_settings["campaign"].session = _BoomExecutor.Config()
     result = EvaluationRunner.run((config,), output_dir=output_dir)
     execution = result.executions[0]
 
@@ -266,9 +405,9 @@ def test_runner_records_a_failed_evaluation(tmp_path: Path) -> None:
     assert execution.run_id == "evaluation-one-r1"
     assert execution.evaluation == "one"
     assert execution.repetition == 1
-    assert execution.receipt is None
+    assert execution.receipt is not None
     assert execution.receipt_ref == str(output_dir / "evaluation-one-r1.json")
-    assert execution.failure_reason == "boom"
+    assert execution.failure_reason == "RuntimeError: boom"
     assert (output_dir / "evaluation.evaluation.json").is_file()
 
 
@@ -280,7 +419,10 @@ def test_evaluation_requires_a_research_subject() -> None:
 
 def test_validation_does_not_execute() -> None:
     prepared_run = prepare_run(
-        Evaluation(_config("one").finalized()),
+        Evaluation(_config("one").finalized()).component_contexts[
+            "campaign",
+            "campaign",
+        ],
         run_id="validate-one",
     )
     assert prepared_run.run_id == "validate-one"
@@ -289,10 +431,10 @@ def test_validation_does_not_execute() -> None:
 def test_benchmark_evaluation_runs_without_a_campaign_executor(tmp_path: Path) -> None:
     config = Evaluation.Config()
     config.name = "bench"
-    config.benchmarks = (Benchmark.Config(),)
+    config.benchmarks = {"bench": Benchmark.Config()}
     executor = BenchmarkRunExecutor.Config()
     executor.dry_run = True
-    config.executor = executor
+    config.benchmark_settings["bench"] = BenchmarkSettings(executor=executor)
     receipt = run_evaluation(
         Evaluation(config, output_dir=tmp_path),
         run_id="bench-run",
@@ -358,19 +500,56 @@ def test_evaluation_launches_sagent_without_a_campaign_then_scores_benchmarks(
 ) -> None:
     config = Evaluation.Config()
     config.name = "task"
-    config.benchmarks = (_measured_topic(tmp_path),)
-    config.executor = NoOpExecutor.Config()
+    config.benchmarks = {"bench": _measured_topic(tmp_path)}
+    config.benchmark_settings["bench"] = BenchmarkSettings(
+        session=NoOpExecutor.Config(),
+    )
     receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="task-run")
     assert receipt.status == "complete"
-    assert receipt.campaign_id == "task"
+    assert receipt.component("bench").eval_id == "task.bench"
+
+
+@pytest.mark.parametrize("campaign_fails", [False, True])
+def test_named_benchmark_receives_only_its_own_session_result(
+    tmp_path: Path,
+    campaign_fails: bool,
+) -> None:
+    config = Evaluation.Config(
+        name="independent",
+        campaigns={"campaign": Campaign.Config(name="campaign")},
+        benchmarks={
+            "plain": _measured_topic(tmp_path),
+            "with_session": _measured_topic(tmp_path),
+        },
+        campaign_settings={
+            "campaign": ComponentSettings(
+                session=_BoomExecutor.Config()
+                if campaign_fails
+                else NoOpExecutor.Config(),
+            ),
+        },
+        benchmark_settings={
+            "with_session": BenchmarkSettings(session=NoOpExecutor.Config()),
+        },
+    )
+
+    receipt = run_evaluation(config.make(), output_dir=tmp_path, run_id="independent")
+
+    assert receipt.status == ("failed" if campaign_fails else "complete")
+    assert (
+        receipt.metrics["with_session.example:example/panel.saw_candidate_manifest"]
+        == 1.0
+    )
+    assert "plain.example:example/panel.saw_candidate_manifest" not in receipt.metrics
 
 
 def test_evaluation_runs_declared_campaigns_then_benchmarks(tmp_path: Path) -> None:
     config = Evaluation.Config()
     config.name = "combo"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
-    config.benchmarks = (_measured_topic(tmp_path),)
-    config.executor = NoOpExecutor.Config()
+    config.campaign_settings["campaign"] = ComponentSettings()
+    config.benchmarks = {"bench": _measured_topic(tmp_path)}
+    config.campaign_settings["campaign"].session = NoOpExecutor.Config()
     receipt = run_evaluation(
         Evaluation(config, output_dir=tmp_path),
         run_id="combo-run",
@@ -384,12 +563,13 @@ def test_evaluation_panel_selection_applies_with_a_campaign_executor(
     config = Evaluation.Config()
     config.name = "combo-live"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
+    config.campaign_settings["campaign"] = ComponentSettings()
     topic = _measured_topic(tmp_path)
     topic.selected_panels = ("other",)
-    config.benchmarks = (topic,)
+    config.benchmarks = {"bench": topic}
     executor = NoOpExecutor.Config()
     executor.status = "complete"
-    config.executor = executor
+    config.campaign_settings["campaign"].session = executor
     receipt = run_evaluation(
         Evaluation(config, output_dir=tmp_path),
         run_id="combo-live",
@@ -397,7 +577,7 @@ def test_evaluation_panel_selection_applies_with_a_campaign_executor(
     assert receipt.status == "complete"
     assert [
         key.removeprefix("example:").removesuffix(".score")
-        for key in receipt.metrics
+        for key in receipt.component("bench").metrics
         if key.endswith(".score")
     ] == ["example/other"]
 
@@ -406,10 +586,11 @@ def test_merged_campaign_and_benchmark_keep_a_failed_benchmark(tmp_path: Path) -
     config = Evaluation.Config()
     config.name = "combo-fail"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
+    config.campaign_settings["campaign"] = ComponentSettings()
     topic = _measured_topic(tmp_path)
     topic.selected_panels = ("missing",)
-    config.benchmarks = (topic,)
-    config.executor = NoOpExecutor.Config()
+    config.benchmarks = {"bench": topic}
+    config.campaign_settings["campaign"].session = NoOpExecutor.Config()
     receipt = run_evaluation(
         Evaluation(config, output_dir=tmp_path),
         run_id="combo-fail",
@@ -423,8 +604,9 @@ def test_merged_campaign_and_benchmark_keep_an_incomplete_benchmark(
     config = Evaluation.Config()
     config.name = "combo-incomplete"
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
-    config.benchmarks = (_measured_topic(tmp_path, fail=True),)
-    config.executor = NoOpExecutor.Config()
+    config.campaign_settings["campaign"] = ComponentSettings()
+    config.benchmarks = {"bench": _measured_topic(tmp_path, fail=True)}
+    config.campaign_settings["campaign"].session = NoOpExecutor.Config()
     receipt = run_evaluation(
         Evaluation(config, output_dir=tmp_path),
         run_id="combo-incomplete",
@@ -440,11 +622,12 @@ def test_evaluation_run_records_prompt_and_input_digests(tmp_path: Path) -> None
     prompt = Prompt.Config()
     prompt.blocks["main"] = prompt_path
     config = _config("hashed")
-    config.prompt = prompt
-    config.inputs = (input_path,)
+    config.campaign_settings["campaign"].prompt = prompt
+    config.campaign_settings["campaign"].inputs = (input_path,)
 
     receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="hashed")
 
+    receipt = receipt.component("campaign")
     prompt_sha256 = receipt.provenance["prompt_sha256"]
     prompt_sources = receipt.provenance["prompt_sources"]
     assert isinstance(prompt_sha256, str)
@@ -494,14 +677,16 @@ def test_evaluation_builds_trackinizer_adapter_for_a_sagent_graph(
     graph = TrackinizerGraph.Config()
     graph.name = "t"
     runtime.trackinizer.graph = graph
-    config.runtime = runtime
+    config.campaign_settings["campaign"].runtime = runtime
 
     evaluation = Evaluation(config, output_dir=tmp_path)
+    evaluation = evaluation.component_contexts["campaign", "campaign"]
     bind_trackinizer_adapter(evaluation)
 
     assert isinstance(evaluation.trackinizer_adapter, TrackinizerAdapter)
     assert evaluation.trackinizer_adapter.target is evaluation.target
     no_graph = Evaluation(_config("no-graph"), output_dir=tmp_path)
+    no_graph = no_graph.component_contexts["campaign", "campaign"]
     bind_trackinizer_adapter(no_graph)
     assert no_graph.trackinizer_adapter is None
 
@@ -509,7 +694,7 @@ def test_evaluation_builds_trackinizer_adapter_for_a_sagent_graph(
 def test_evaluation_runs_trackinizer_lifecycle_in_order(tmp_path: Path) -> None:
     _PHASE_EVENTS.clear()
     config = _config("trackinizer-lifecycle")
-    runtime = config.runtime
+    runtime = config.campaign_settings["campaign"].runtime
     assert isinstance(runtime, EvaluationRuntime.Config)
     trackinizer = runtime.trackinizer
     assert isinstance(trackinizer, Trackinizer.Config)
@@ -529,11 +714,12 @@ def test_render_prompt_hashes_the_evaluation_prompt(tmp_path: Path) -> None:
     prompt = Prompt.Config()
     prompt.blocks["main"] = prompt_path
     config = _config("prompted")
-    config.prompt = prompt
+    config.campaign_settings["campaign"].prompt = prompt
     evaluation = Evaluation(config)
+    context = evaluation.component_contexts["campaign", "campaign"]
     rendered, sources, digest = render_evaluation_prompt(
-        evaluation.prompt,
-        evaluation.campaigns,
+        context.prompt,
+        context.campaigns,
     )
     assert rendered == "hello"
     assert sources == (str(prompt_path),)
@@ -541,19 +727,109 @@ def test_render_prompt_hashes_the_evaluation_prompt(tmp_path: Path) -> None:
 
 
 def test_run_evaluation_requires_an_executor_for_sagent() -> None:
-    evaluation = Evaluation(_config("one"))
+    evaluation = Evaluation(_config("one")).component_contexts["campaign", "campaign"]
     evaluation.executor = None
     with pytest.raises(ValueError, match="requires an executor"):
-        run_evaluation(evaluation)
-    with pytest.raises(ValueError, match="requires an executor"):
         _execute_session(evaluation, prepare_run(evaluation, run_id="r"))
+
+
+class _NativeIdExecutor:
+    """Campaign executor that records a native session id and a metric."""
+
+    class Config(Fig["_NativeIdExecutor"]):
+        pass
+
+    launches_sagent = True
+
+    def __init__(self, config: Config) -> None:
+        del config
+
+    def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
+        del prepared_run
+        return ExecutionResult(
+            status="complete",
+            native_ids={"session": "s1"},
+            metrics={"score": 1.0},
+            run_id=run_id,
+        )
+
+
+def test_parent_receipt_namespaces_child_metrics_and_native_ids(
+    tmp_path: Path,
+) -> None:
+    config = Evaluation.Config()
+    config.name = "ids"
+    config.campaigns["campaign"] = Campaign.Config(name="campaign")
+    config.campaign_settings["campaign"] = ComponentSettings(
+        session=_NativeIdExecutor.Config(),
+    )
+    receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="ids")
+
+    assert receipt.native_ids == {"campaign.session": "s1"}
+    assert receipt.metrics["campaign.score"] == 1.0
+
+
+def test_a_session_benchmark_keeps_a_missing_panel(tmp_path: Path) -> None:
+    config = Evaluation.Config()
+    config.name = "session-missing"
+    topic = _measured_topic(tmp_path)
+    topic.selected_panels = ("missing",)
+    config.benchmarks = {"bench": topic}
+    config.benchmark_settings["bench"] = BenchmarkSettings(
+        session=NoOpExecutor.Config(),
+    )
+    receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="missing")
+    assert receipt.status == "failed"
+    assert receipt.component("bench").status == "failed"
+
+
+class _SilentExecutor:
+    """Campaign executor that does not start Sagent."""
+
+    class Config(Fig["_SilentExecutor"]):
+        pass
+
+    launches_sagent = False
+
+    def __init__(self, config: Config) -> None:
+        del config
+
+    def execute(self, prepared_run: PreparedRun, *, run_id: str) -> ExecutionResult:
+        del prepared_run
+        return ExecutionResult(status="complete", run_id=run_id)
+
+
+def test_a_component_without_a_session_or_benchmark_fails() -> None:
+    config = Evaluation.Config()
+    config.name = "silent"
+    config.campaigns["campaign"] = Campaign.Config(name="campaign")
+    config.campaign_settings["campaign"] = ComponentSettings(
+        session=_SilentExecutor.Config(),
+    )
+    receipt = run_evaluation(Evaluation(config), run_id="silent")
+    assert receipt.status == "failed"
+    assert receipt.component("campaign").failure_reason is not None
+
+
+def test_a_session_benchmark_keeps_a_failed_panel(tmp_path: Path) -> None:
+    config = Evaluation.Config()
+    config.name = "session-fail"
+    config.benchmarks = {"bench": _measured_topic(tmp_path, fail=True)}
+    config.benchmark_settings["bench"] = BenchmarkSettings(
+        session=NoOpExecutor.Config(),
+    )
+    receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="session")
+    assert receipt.status == "incomplete"
+    assert receipt.component("bench").status == "incomplete"
 
 
 def test_failed_sagent_session_skips_benchmarks(tmp_path: Path) -> None:
     config = Evaluation.Config()
     config.name = "failed-session"
-    config.benchmarks = (_measured_topic(tmp_path),)
-    config.executor = _FailedExecutor.Config()
+    config.benchmarks = {"bench": _measured_topic(tmp_path)}
+    config.benchmark_settings["bench"] = BenchmarkSettings(
+        session=_FailedExecutor.Config(),
+    )
     receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="failed")
     assert receipt.status == "failed"
 
@@ -561,21 +837,12 @@ def test_failed_sagent_session_skips_benchmarks(tmp_path: Path) -> None:
 def test_dry_run_session_skips_benchmark_execution(tmp_path: Path) -> None:
     config = Evaluation.Config()
     config.name = "dry-session"
-    config.benchmarks = (_measured_topic(tmp_path),)
+    config.benchmarks = {"bench": _measured_topic(tmp_path)}
     executor = NoOpExecutor.Config()
     executor.status = "dry_run"
-    config.executor = executor
+    config.benchmark_settings["bench"] = BenchmarkSettings(session=executor)
     receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="dry")
     assert receipt.status == "dry_run"
-
-
-def test_evaluation_without_session_or_benchmarks_fails() -> None:
-    evaluation = Evaluation(_config("one"))
-    evaluation.campaigns.clear()
-    evaluation.benchmarks = ()
-    evaluation.executor = None
-    with pytest.raises(ValueError, match="at least one campaign or benchmark"):
-        run_evaluation(evaluation, run_id="empty")
 
 
 class _SkillExecutor:
@@ -623,8 +890,8 @@ class _CollectingAdapter:
 
 def test_receipt_records_skills_model_and_collected_artifacts(tmp_path: Path) -> None:
     config = _config("provenance")
-    config.executor = _SkillExecutor.Config()
-    runtime = config.runtime
+    config.campaign_settings["campaign"].session = _SkillExecutor.Config()
+    runtime = config.campaign_settings["campaign"].runtime
     assert isinstance(runtime, EvaluationRuntime.Config)
     runtime.sagent.model_provider = "openai"
     runtime.sagent.model = "gpt"
@@ -632,6 +899,7 @@ def test_receipt_records_skills_model_and_collected_artifacts(tmp_path: Path) ->
     assert isinstance(trackinizer, Trackinizer.Config)
     trackinizer.adapter_factory = _CollectingAdapter.Config()
     receipt = run_evaluation(Evaluation(config, output_dir=tmp_path), run_id="prov")
+    receipt = receipt.component("campaign")
     assert receipt.provenance["skill_sources"] == ["skill.md"]
     assert receipt.provenance["skill_digests"] == {"skill.md": "abc"}
     assert receipt.provenance["sagent_model"] == "openai/gpt"
@@ -640,15 +908,17 @@ def test_receipt_records_skills_model_and_collected_artifacts(tmp_path: Path) ->
 
 def test_trackinizer_post_failure_preserves_execution_failure(tmp_path: Path) -> None:
     config = _config("post-failure")
-    config.executor = _FailedExecutor.Config()
-    adapter = config.runtime.trackinizer.adapter_factory = _CollectingAdapter.Config()
+    config.campaign_settings["campaign"].session = _FailedExecutor.Config()
+    adapter = config.campaign_settings[
+        "campaign"
+    ].runtime.trackinizer.adapter_factory = _CollectingAdapter.Config()
     adapter.fail_inspect = True
 
     receipt = run_evaluation(config.make(), output_dir=tmp_path, run_id="post")
 
     assert receipt.status == "failed"
     assert receipt.failure_reason == "panel failed"
-    assert receipt.artifacts["collected"] == "yes"
+    assert receipt.component("campaign").artifacts["collected"] == "yes"
     assert (tmp_path / "post.json").is_file()
 
 
@@ -657,7 +927,7 @@ def test_evaluation_restores_trackinizer_when_initial_export_is_set(
 ) -> None:
     _PHASE_EVENTS.clear()
     config = _config("trackinizer-restore")
-    runtime = config.runtime
+    runtime = config.campaign_settings["campaign"].runtime
     assert isinstance(runtime, EvaluationRuntime.Config)
     trackinizer = runtime.trackinizer
     assert isinstance(trackinizer, Trackinizer.Config)
@@ -692,7 +962,9 @@ def test_primary_execution_exception_wins_over_post_phase_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = _config("primary-error")
-    adapter = config.runtime.trackinizer.adapter_factory = _CollectingAdapter.Config()
+    adapter = config.campaign_settings[
+        "campaign"
+    ].runtime.trackinizer.adapter_factory = _CollectingAdapter.Config()
     adapter.fail_inspect = True
     seen_calls: list[tuple[object, tuple[str, ...], Path]] = []
 
@@ -719,8 +991,8 @@ def test_primary_execution_exception_wins_over_post_phase_error(
         _record,
     )
 
-    with pytest.raises(RuntimeError, match="primary boom"):
-        run_evaluation(config.make(), output_dir=tmp_path, run_id="boom")
+    receipt = run_evaluation(config.make(), output_dir=tmp_path, run_id="boom")
+    assert receipt.failure_reason == "RuntimeError: primary boom"
 
     assert [phases for _, phases, _ in seen_calls] == [
         ("preflight", "prepare"),
@@ -728,7 +1000,8 @@ def test_primary_execution_exception_wins_over_post_phase_error(
         ("collect_artifacts",),
     ]
     assert all(
-        path.name == "trackinizer" and "boom" in path.parts for _, _, path in seen_calls
+        path.name == "trackinizer" and "boom-campaign-campaign" in path.parts
+        for _, _, path in seen_calls
     )
     assert all(obj is not None for obj, _, _ in seen_calls)
 
@@ -757,7 +1030,12 @@ class _RecordingCollector:
     def __init__(self, config: Config) -> None:
         del config
 
-    def collect(self, execution: ExecutionResult, *, run_id: str) -> ExecutionResult:
+    def collect(
+        self,
+        execution: ExecutionResult,
+        *,
+        run_id: str,
+    ) -> ExecutionResult:
         _COLLECTED.append((execution.status, f"{execution.run_id}:{run_id}"))
         return execution
 
@@ -770,12 +1048,14 @@ def test_run_evaluation_wires_revisions_post_failure_and_collector(
     config = _config("wired")
     repo = tmp_path / "repo"
     repo.mkdir()
-    adapter = config.runtime.trackinizer.adapter_factory = _CollectingAdapter.Config()
+    adapter = config.campaign_settings[
+        "campaign"
+    ].runtime.trackinizer.adapter_factory = _CollectingAdapter.Config()
     adapter.fail_inspect = True
     checked: list[Path] = []
 
-    config.executor = _CompletedExecutor.Config()
-    config.collector = _RecordingCollector.Config()
+    config.campaign_settings["campaign"].session = _CompletedExecutor.Config()
+    config.campaign_settings["campaign"].collector = _RecordingCollector.Config()
 
     def _rev(path: Path) -> str:
         checked.append(path)
@@ -787,7 +1067,9 @@ def test_run_evaluation_wires_revisions_post_failure_and_collector(
     )
 
     evaluation = config.make()
-    evaluation.runtime.repositories["sagent"] = repo
+    evaluation.component_contexts["campaign", "campaign"].runtime.repositories[
+        "sagent"
+    ] = repo
     receipt = run_evaluation(evaluation, output_dir=tmp_path)
 
     assert receipt.run_id.startswith("wired-")
@@ -804,13 +1086,23 @@ def test_run_evaluation_wires_revisions_post_failure_and_collector(
     adapter.fail_inspect = False
     alt_dir = tmp_path / "alt-out"
     ok_evaluation = config.make()
-    ok_evaluation.runtime.repositories["sagent"] = repo
-    ok_receipt = run_evaluation(ok_evaluation, output_dir=alt_dir, run_id="ok-run")
-    assert ok_receipt.status == "completed"
-    assert _COLLECTED == [("completed", "ok-run:ok-run")]
-    assert ok_receipt.native_revisions == {"sagent": "deadbeef"}
+    ok_evaluation.component_contexts["campaign", "campaign"].runtime.repositories[
+        "sagent"
+    ] = repo
+    ok_receipt = run_evaluation(
+        ok_evaluation,
+        output_dir=alt_dir,
+        run_id="ok-run",
+    )
+    assert ok_receipt.status == "complete"
+    assert _COLLECTED == [
+        ("completed", "ok-run-campaign-campaign:ok-run-campaign-campaign"),
+    ]
+    assert ok_receipt.component("campaign").native_revisions == {"sagent": "deadbeef"}
     assert (alt_dir / "ok-run.json").is_file()
-    assert str(ok_receipt.artifacts["evidence_dir"]).startswith(str(alt_dir))
+    assert str(ok_receipt.component("campaign").artifacts["evidence_dir"]).startswith(
+        str(alt_dir),
+    )
 
 
 if __name__ == "__main__":

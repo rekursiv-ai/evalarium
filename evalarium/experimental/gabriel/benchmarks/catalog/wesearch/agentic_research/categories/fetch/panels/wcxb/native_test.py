@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.native import (
+from evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.categories.fetch.panels.wcxb.native import (
     WcxbEvaluator,
     WcxbExecutor,
     _episodes,
@@ -212,15 +212,15 @@ def test_executor_scores_gold_pages(
         del _kwargs
 
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.native.ensure_component_assets",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.categories.fetch.panels.wcxb.native.ensure_component_assets",
         skip_download,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.native.find_asset",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.categories.fetch.panels.wcxb.native.find_asset",
         gold_asset,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.native.require_memory_headroom",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.categories.fetch.panels.wcxb.native.require_memory_headroom",
         skip_memory,
     )
     panel = PanelDefinition(name="wcxb", objective="extract page text")
@@ -271,11 +271,11 @@ def test_score_cases_requires_local_gold(monkeypatch: pytest.MonkeyPatch) -> Non
         del relative
 
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.native.ensure_component_assets",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.categories.fetch.panels.wcxb.native.ensure_component_assets",
         skip_download,
     )
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.native.find_asset",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.categories.fetch.panels.wcxb.native.find_asset",
         missing_asset,
     )
     case = BenchmarkCase(case_id="0537", panel="wcxb")
@@ -291,7 +291,7 @@ def test_executor_reports_unavailable_when_gold_is_missing(
         raise OSError("offline")
 
     monkeypatch.setattr(
-        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.native.ensure_component_assets",
+        "evalarium.experimental.gabriel.benchmarks.catalog.wesearch.agentic_research.categories.fetch.panels.wcxb.native.ensure_component_assets",
         fail,
     )
     panel = PanelDefinition(name="wcxb", objective="extract page text")

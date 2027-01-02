@@ -84,7 +84,7 @@ from evalarium.experimental.gabriel.evals.core import Evaluation
 def protocol():
     config = Evaluation.Config()
     config.name = "e"
-    config.benchmarks = (Benchmark.Config(),)
+    config.benchmarks = {"bench": Benchmark.Config()}
     return config
 
 

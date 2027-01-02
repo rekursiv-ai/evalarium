@@ -1,4 +1,4 @@
-"""Reusable evaluation protocols and composition building blocks."""
+"""Reusable evaluation composition building blocks."""
 
 from evalarium.experimental.gabriel.evals.core import Evaluation
 

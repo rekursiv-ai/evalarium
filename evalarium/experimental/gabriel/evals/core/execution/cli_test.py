@@ -9,16 +9,19 @@ from treekle import PlainTree, json_loads
 
 import pytest
 
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.evals.core.execution import cli
 from evalarium.experimental.gabriel.evals.core.execution.cli import (
+    derive_evaluation_name,
     main,
     run_factory,
     stamp_run_identity,
 )
 from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    ComponentSettings,
     ExecutionResult,
 )
 from evalarium.experimental.gabriel.evals.core.execution.local import (
@@ -73,7 +76,7 @@ def evaluation() -> Evaluation.Config:
     config = Evaluation.Config()
     config.name = "eval"
     config.campaigns["c"] = Campaign.Config(name="c")
-    config.executor = NoOpExecutor.Config()
+    config.campaign_settings["c"] = ComponentSettings(session=NoOpExecutor.Config())
     return config
 
 
@@ -91,7 +94,7 @@ def hosted_evaluation() -> Evaluation.Config:
     knowop.profile = "p"
     runtime = EvaluationRuntime.Config()
     runtime.knowop = knowop
-    config.runtime = runtime
+    config.campaign_settings["c"].runtime = runtime
     return config
 
 
@@ -100,11 +103,19 @@ def not_an_evaluation() -> KnowOpSession.Config:
     return KnowOpSession.Config()
 
 
+def benchmark_evaluation() -> Evaluation.Config:
+    """Return a benchmark-only evaluation."""
+    config = Evaluation.Config()
+    config.name = "bench"
+    config.benchmarks = {"b": Benchmark.Config()}
+    return config
+
+
 def native_evaluation() -> Evaluation.Config:
     """Return an evaluation with a named Trackinizer target."""
     config = evaluation()
     runtime = EvaluationRuntime.Config()
-    config.runtime = runtime
+    config.campaign_settings["c"].runtime = runtime
     target = TrackinizerGraph.Config()
     target.name = "baseline"
     runtime.trackinizer.graph = target
@@ -153,7 +164,7 @@ def test_local_runtime_host_joins_the_runtime(tmp_path: Path) -> None:
 
     apply_local_runtime(made, load_local_runtime(local))
 
-    assert made.runtime.knowop.host == "h"
+    assert made.component_contexts["campaign", "c"].runtime.knowop.host == "h"
 
 
 def test_a_local_runtime_without_a_host_leaves_the_host_empty(tmp_path: Path) -> None:
@@ -163,8 +174,8 @@ def test_a_local_runtime_without_a_host_leaves_the_host_empty(tmp_path: Path) ->
 
     apply_local_runtime(made, load_local_runtime(local))
 
-    assert made.runtime.knowop.host == ""
-    assert made.runtime.knowop.profile == "p"
+    assert made.component_contexts["campaign", "c"].runtime.knowop.host == ""
+    assert made.component_contexts["campaign", "c"].runtime.knowop.profile == "p"
 
 
 def test_local_runtime_profile_joins_an_empty_runtime(tmp_path: Path) -> None:
@@ -177,7 +188,10 @@ def test_local_runtime_profile_joins_an_empty_runtime(tmp_path: Path) -> None:
 
     apply_local_runtime(made, load_local_runtime(local))
 
-    assert made.runtime.knowop.profile == "127.0.0.1-8790"
+    assert (
+        made.component_contexts["campaign", "c"].runtime.knowop.profile
+        == "127.0.0.1-8790"
+    )
 
 
 def test_a_filled_profile_is_kept_over_the_local_profile(tmp_path: Path) -> None:
@@ -190,7 +204,7 @@ def test_a_filled_profile_is_kept_over_the_local_profile(tmp_path: Path) -> None
 
     apply_local_runtime(made, load_local_runtime(local))
 
-    assert made.runtime.knowop.profile == "p"
+    assert made.component_contexts["campaign", "c"].runtime.knowop.profile == "p"
 
 
 def test_local_runtime_keeps_printed_config_portable(
@@ -216,11 +230,11 @@ def test_a_filled_host_is_kept_over_the_local_host(tmp_path: Path) -> None:
     local = tmp_path / "runtime.local.json"
     local.write_text(json.dumps({"knowop": {"host": "h"}}), encoding="utf-8")
     made = Evaluation(hosted_evaluation())
-    made.runtime.knowop.host = "preset"
+    made.component_contexts["campaign", "c"].runtime.knowop.host = "preset"
 
     apply_local_runtime(made, load_local_runtime(local))
 
-    assert made.runtime.knowop.host == "preset"
+    assert made.component_contexts["campaign", "c"].runtime.knowop.host == "preset"
 
 
 def test_the_cli_diffs_two_factories(capsys: pytest.CaptureFixture[str]) -> None:
@@ -291,21 +305,20 @@ def test_a_factory_does_not_interpret_earlier_runs(tmp_path: Path) -> None:
     assert not (tmp_path / "report.json").exists()
 
 
-def test_the_cli_prints_a_catalog_factory_with_overrides(
+def test_the_cli_prints_a_named_component_catalog_factory(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     factory = (
         "evalarium.experimental.gabriel.evals.catalog."
-        "wesearch_example.experiments.webmainbench"
+        "wesearch_example.experiments.baseline"
     )
-    status = main(
-        [factory, "--print-only", "--override", "runtime.budget.max_cost_usd=2.5"],
-    )
+    status = main([factory, "--print-only"])
 
     printed = capsys.readouterr().out
     assert status == 0
-    assert "wesearch_example.webmainbench" in printed
-    assert "2.5" in printed
+    assert "wesearch_example.baseline" in printed
+    assert "360" in printed
+    assert "480" in printed
 
 
 def test_the_cli_runs_a_factory(
@@ -336,13 +349,13 @@ def test_the_cli_runs_a_factory(
 def test_launch_stamps_a_blank_factory_identity() -> None:
     path = (
         "evalarium.experimental.gabriel.evals.catalog."
-        "wesearch_example.experiments.oscillator"
+        "wesearch_example.experiments.baseline"
     )
     config = cli._evaluation(path)
     stamp_run_identity(config, path)
-    assert config.name == "wesearch_example.oscillator"
+    assert config.name == "wesearch_example.baseline"
     assert config.doc == (
-        "Campaign layer: Oscillator hillclimb with WeSearch available."
+        "Run the independent WeSearch benchmarks and Oscillator campaign."
     )
 
 
@@ -352,6 +365,96 @@ def test_a_factory_must_build_an_evaluation() -> None:
         match=r"returned KnowOpSession\.Config, expected Evaluation\.Config",
     ):
         run_factory(f"{_HERE}.not_an_evaluation")
+
+
+def test_component_runtime_overrides_bind_to_the_named_run() -> None:
+    campaign = run_factory(
+        f"{_HERE}.evaluation",
+        overrides=(
+            "doc=Changed.",
+            "campaign_settings.c.runtime.budget.max_duration_seconds=45",
+        ),
+        run_id="campaign-override",
+    )
+    assert campaign.status == "complete"
+
+    config, _, _ = cli._configure(
+        f"{_HERE}.evaluation",
+        overrides=(
+            "doc=Changed.",
+            "campaign_settings.c.runtime.budget.max_duration_seconds=45",
+        ),
+        local_runtime=None,
+        output_dir=None,
+    )
+    assert config.doc == "Changed."
+    assert config.campaign_settings["c"].runtime.budget.max_duration_seconds == 45
+
+    bench, _, _ = cli._configure(
+        f"{_HERE}.benchmark_evaluation",
+        overrides=("benchmark_settings.b.runtime.budget.max_duration_seconds=30",),
+        local_runtime=None,
+        output_dir=None,
+    )
+    assert bench.benchmark_settings["b"].runtime.budget.max_duration_seconds == 30
+
+
+def test_stamp_fills_a_blank_evaluation_name() -> None:
+    config = evaluation()
+    config.name = ""
+    stamp_run_identity(config, f"{_HERE}.evaluation")
+    assert config.name == "cli_test.evaluation"
+
+
+def test_factory_paths_become_evaluation_names() -> None:
+    assert (
+        derive_evaluation_name(
+            "evalarium.experimental.gabriel.evals.catalog."
+            "wesearch_example.experiments.baseline",
+        )
+        == "wesearch_example.baseline"
+    )
+    assert derive_evaluation_name(f"{_HERE}.evaluation") == "cli_test.evaluation"
+
+
+def test_component_runtime_overrides_reject_bad_paths() -> None:
+    with pytest.raises(ValueError, match="component runtime override"):
+        cli._configure(
+            f"{_HERE}.evaluation",
+            overrides=("campaign_settings.c.runtime.budget.max_duration_seconds",),
+            local_runtime=None,
+            output_dir=None,
+        )
+    with pytest.raises(ValueError, match="component runtime override"):
+        cli._configure(
+            f"{_HERE}.evaluation",
+            overrides=("campaign_settings..runtime.budget.max_duration_seconds=1",),
+            local_runtime=None,
+            output_dir=None,
+        )
+    with pytest.raises(ValueError, match="component runtime override"):
+        cli._configure(
+            f"{_HERE}.evaluation",
+            overrides=("campaign_settings.c.budget.max_duration_seconds=1",),
+            local_runtime=None,
+            output_dir=None,
+        )
+    with pytest.raises(ValueError, match="component runtime override"):
+        cli._configure(
+            f"{_HERE}.evaluation",
+            overrides=("campaign_settings.c.runtime.=1",),
+            local_runtime=None,
+            output_dir=None,
+        )
+    with pytest.raises(ValueError, match="Unknown component"):
+        cli._configure(
+            f"{_HERE}.evaluation",
+            overrides=(
+                "campaign_settings.missing.runtime.budget.max_duration_seconds=1",
+            ),
+            local_runtime=None,
+            output_dir=None,
+        )
 
 
 def test_a_local_scratch_dir_becomes_the_output_dir(tmp_path: Path) -> None:
@@ -404,16 +507,31 @@ def test_local_runtime_overlays_native_and_target_paths(tmp_path: Path) -> None:
     made = Evaluation(config)
     apply_local_runtime(made, load_local_runtime(local))
 
-    target = made.runtime.trackinizer.graph
-    assert made.runtime.repositories["knowop"] == knowop_repo.resolve()
-    assert made.runtime.repositories["sagent"] == (tmp_path / "sagent").resolve()
-    assert made.runtime.repositories["priml"] == (tmp_path / "priml").resolve()
-    assert made.runtime.repositories["wesearch"] == (tmp_path / "wesearch").resolve()
-    assert made.runtime.repositories["trackinizer"] == trackinizer_repo.resolve()
+    target = made.component_contexts["campaign", "c"].runtime.trackinizer.graph
+    assert (
+        made.component_contexts["campaign", "c"].runtime.repositories["knowop"]
+        == knowop_repo.resolve()
+    )
+    assert (
+        made.component_contexts["campaign", "c"].runtime.repositories["sagent"]
+        == (tmp_path / "sagent").resolve()
+    )
+    assert (
+        made.component_contexts["campaign", "c"].runtime.repositories["priml"]
+        == (tmp_path / "priml").resolve()
+    )
+    assert (
+        made.component_contexts["campaign", "c"].runtime.repositories["wesearch"]
+        == (tmp_path / "wesearch").resolve()
+    )
+    assert (
+        made.component_contexts["campaign", "c"].runtime.repositories["trackinizer"]
+        == trackinizer_repo.resolve()
+    )
     assert target is not None
     assert target.repository == trackinizer_repo.resolve()
     assert target.revision == "trackinizer-rev"
-    assert made.runtime.knowop.host == "gpu"
+    assert made.component_contexts["campaign", "c"].runtime.knowop.host == "gpu"
 
 
 if __name__ == "__main__":

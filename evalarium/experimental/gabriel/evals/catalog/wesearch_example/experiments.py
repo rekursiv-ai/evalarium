@@ -1,4 +1,4 @@
-"""Configgle experiment factories for the WeSearch example."""
+"""WeSearch baseline with independent benchmarks and campaign execution."""
 
 from __future__ import annotations
 
@@ -13,6 +13,10 @@ from evalarium.experimental.gabriel.campaigns.catalog.oscillator.campaign import
     oscillator as oscillator_campaign,
 )
 from evalarium.experimental.gabriel.evals.core import Evaluation
+from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    BenchmarkSettings,
+    ComponentSettings,
+)
 from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
     KnowOpExecutor,
 )
@@ -25,57 +29,32 @@ _BLOCKS: Final[Path] = _CWD.parents[2] / "shared" / "prompts" / "blocks"
 _QUESTIONS_PATH: Final[Path] = _CWD / "inputs" / "questions.json"
 
 
-def webmainbench() -> Evaluation.Config:
-    """Library layer: measure WeSearch HTML extraction on WebMainBench."""
+def baseline() -> Evaluation.Config:
+    """Run the independent WeSearch benchmarks and Oscillator campaign."""
     evaluation = Evaluation.Config()
+    evaluation.name = "wesearch_example.baseline"
+    evaluation.campaigns = {"oscillator": oscillator_campaign()}
+    evaluation.benchmarks = {
+        "webmainbench": web_knowledge_access(),
+        "wcxb": agentic_research(),
+    }
 
-    evaluation.benchmarks = (web_knowledge_access(),)
-    return evaluation
+    oscillator = evaluation.campaign_settings["oscillator"] = ComponentSettings()
+    runtime = oscillator.runtime
+    runtime.budget.max_duration_seconds = 480
+    runtime.sagent.model_provider = "openai-sub"
+    runtime.sagent.model = "luna-6.0"
+    runtime.sagent.effort = "medium"
+    trackinizer = runtime.trackinizer
+    trackinizer.graph = TrackinizerGraph.Config(name="oscillator")
+    trackinizer.final_export = True
 
-
-def wcxb() -> Evaluation.Config:
-    """Sagent layer: fetch WCXB pages, then score both WeSearch benchmarks."""
-    evaluation = Evaluation.Config()
-
-    evaluation.benchmarks = (web_knowledge_access(), agentic_research())
-    evaluation.executor = KnowOpExecutor.Config()
-    evaluation.runtime.budget.max_duration_seconds = 360
-    evaluation.runtime.sagent.model_provider = "openai-sub"
-    evaluation.runtime.sagent.model = "luna-6.0"
-    evaluation.runtime.sagent.effort = "low"
-
-    prompt = evaluation.prompt = Prompt.Config()
-    prompt.blocks["wcxb"] = _CWD / "prompts" / "wcxb.md"
-    evaluation.inputs = (_QUESTIONS_PATH,)
-    evaluation.skills = ("knowop-run",)
-    evaluation.runtime.knowop.session_environment["WESEARCH_QUESTIONS_PATH"] = str(
-        _QUESTIONS_PATH,
-    )
-    evaluation.session_paths["WESEARCH_RESULT_DIR"] = "wcxb-pages"
-    return evaluation
-
-
-def oscillator() -> Evaluation.Config:
-    """Campaign layer: Oscillator hillclimb with WeSearch available."""
-    evaluation = Evaluation.Config()
-
-    campaign = oscillator_campaign()
-    evaluation.campaigns["oscillator"] = campaign
-    evaluation.runtime.budget.max_duration_seconds = 480
-    evaluation.runtime.sagent.model_provider = "openai-sub"
-    evaluation.runtime.sagent.model = "luna-6.0"
-    evaluation.runtime.sagent.effort = "medium"
-
-    graph = evaluation.runtime.trackinizer.graph = TrackinizerGraph.Config()
-    graph.name = "oscillator"
-    evaluation.runtime.trackinizer.final_export = True
-
-    prompt = evaluation.prompt = Prompt.Config()
+    prompt = oscillator.prompt = Prompt.Config()
     prompt.blocks["topology"] = _BLOCKS / "topologies" / "recursive_swarm.md"
     prompt.blocks["policy"] = _BLOCKS / "policies" / "execution_coordination.md"
     prompt.blocks["deadline"] = _BLOCKS / "policies" / "deadline.md"
     prompt.blocks["evaluation"] = _CWD / "prompts" / "oscillator.md"
-    evaluation.skills = (
+    oscillator.session_skills = (
         "trax",
         "trax-issue",
         "trax-experiment",
@@ -88,12 +67,21 @@ def oscillator() -> Evaluation.Config:
         "configgle",
         "knowop-run",
     )
+
+    wcxb = evaluation.benchmark_settings["wcxb"] = BenchmarkSettings()
+    wcxb.session = KnowOpExecutor.Config()
+    runtime = wcxb.runtime
+    runtime.budget.max_duration_seconds = 360
+    runtime.sagent.model_provider = "openai-sub"
+    runtime.sagent.model = "luna-6.0"
+    runtime.sagent.effort = "low"
+    runtime.knowop.session_environment["WESEARCH_QUESTIONS_PATH"] = str(_QUESTIONS_PATH)
+    prompt = wcxb.prompt = Prompt.Config()
+    prompt.blocks["wcxb"] = _CWD / "prompts" / "wcxb.md"
+    wcxb.inputs = (_QUESTIONS_PATH,)
+    wcxb.session_skills = ("knowop-run",)
+    wcxb.session_paths["WESEARCH_RESULT_DIR"] = "wcxb-pages"
     return evaluation
 
 
-def protocol() -> tuple[Evaluation.Config, Evaluation.Config, Evaluation.Config]:
-    """Return the WebMainBench, WCXB, and Oscillator WeSearch evaluations."""
-    return webmainbench(), wcxb(), oscillator()
-
-
-__all__ = ["oscillator", "protocol", "wcxb", "webmainbench"]
+__all__ = ["baseline"]
