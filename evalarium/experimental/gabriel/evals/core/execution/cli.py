@@ -187,15 +187,17 @@ def _configure(
         if not separator or not name or not field:
             raise ValueError(
                 f"Expected a component runtime override, got {override!r}. "
-                "Use <settings map>.<component>.runtime.<field>=<value>."
+                "Use <settings map>.<component>.runtime.<field>=<value>.",
             )
         if group == "campaign_settings" and name in config.campaigns:
             runtime = config.campaign_settings.setdefault(
-                name, ComponentSettings()
+                name,
+                ComponentSettings(),
             ).runtime
         elif group == "benchmark_settings" and name in config.benchmarks:
             runtime = config.benchmark_settings.setdefault(
-                name, BenchmarkSettings()
+                name,
+                BenchmarkSettings(),
             ).runtime
         else:
             raise ValueError(f"Unknown component in override {override!r}")

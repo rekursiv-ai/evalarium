@@ -29,22 +29,14 @@ def apply_local_runtime(
         _apply_local_runtime(component.runtime, component.executor, local)
 
 
+# Runs after ``config.make()`` so ``Evaluation.Config`` and its digest stay portable
+# across machines.
 def _apply_local_runtime(
     runtime: EvaluationRuntime,
     executor: object | None,
     local: LocalRuntimeData,
 ) -> None:
-    """Fill machine-specific paths and pins onto a made evaluation.
-
-    Runs after ``config.make()`` so ``Evaluation.Config`` and its digest stay
-    portable across machines.
-
-    Args:
-      runtime: The made runtime whose paths and pins receive local values.
-      executor: The optional executor owned by this runtime.
-      local: The loaded local runtime values.
-
-    """
+    """Fill machine-specific paths and pins onto a made evaluation."""
     if local.knowop.host and not runtime.knowop.host:
         runtime.knowop.host = local.knowop.host
     if local.knowop.profile and not runtime.knowop.profile:

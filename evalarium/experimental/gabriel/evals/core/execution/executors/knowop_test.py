@@ -65,7 +65,7 @@ def _evaluation(
     if campaign is None:
         config.benchmarks["benchmark"] = Benchmark.Config()
         settings = config.benchmark_settings["benchmark"] = BenchmarkSettings(
-            session=KnowOpExecutor.Config()
+            session=KnowOpExecutor.Config(),
         )
         key = ("benchmark", "benchmark")
     else:
@@ -395,7 +395,7 @@ def test_a_session_without_an_id_failed(
     assert (result.status, result.run_id) == ("failed", "r")
     assert result.failure_reason == "KnowOp completed without returning a session id"
     assert result.artifacts == {
-        "log": str(tmp_path / "out/eval.benchmark/r/knowop.log")
+        "log": str(tmp_path / "out/eval.benchmark/r/knowop.log"),
     }
 
 

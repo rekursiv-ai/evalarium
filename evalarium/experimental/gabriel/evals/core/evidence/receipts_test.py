@@ -89,6 +89,33 @@ def test_a_missing_directory_has_no_receipts(tmp_path: Path) -> None:
     assert load_receipts(tmp_path / "absent") == ()
 
 
+def test_a_parent_receipt_returns_one_named_component() -> None:
+    child = _receipt("child")
+    parent = RunReceipt(
+        campaign_id="eval",
+        run_id="parent",
+        status="complete",
+        artifacts={"component_receipts": {"bench": child.as_dict()}},
+    )
+
+    assert parent.component("bench") == child
+
+
+def test_a_parent_receipt_rejects_a_missing_or_invalid_component() -> None:
+    missing = RunReceipt(campaign_id="eval", run_id="parent", status="complete")
+    with pytest.raises(ValueError, match="no component"):
+        missing.component("bench")
+
+    invalid = RunReceipt(
+        campaign_id="eval",
+        run_id="parent",
+        status="complete",
+        artifacts={"component_receipts": {"bench": "bad"}},
+    )
+    with pytest.raises(TypeError, match="invalid receipt"):
+        invalid.component("bench")
+
+
 def test_merging_keeps_the_latest_per_evaluation_and_run() -> None:
     old, other, new = _receipt("r1"), _receipt("r2"), _receipt("r1")
     new_with_status = RunReceipt(

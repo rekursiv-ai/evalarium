@@ -55,6 +55,23 @@ def test_runner_sequences_complete_configs(tmp_path: Path) -> None:
     assert (tmp_path / "evaluation-one-r1.json").is_file()
 
 
+def test_runner_records_a_raised_evaluation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("runner boom")
+
+    monkeypatch.setattr(
+        "evalarium.experimental.gabriel.evals.core.execution.batch.run_evaluation",
+        boom,
+    )
+    result = EvaluationRunner.run((_evaluation("bad"),), output_dir=tmp_path)
+
+    assert result.status == "failed"
+    assert result.executions[0].failure_reason == "runner boom"
+
+
 def test_runner_records_a_failed_child(tmp_path: Path) -> None:
     result = EvaluationRunner.run(
         (_evaluation("bad", status="boom"),),

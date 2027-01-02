@@ -66,7 +66,8 @@ def test_baseline_can_be_forked_and_round_tripped() -> None:
     ).make()
     assert (
         restored.component_contexts[
-            "campaign", "oscillator"
+            "campaign",
+            "oscillator",
         ].budget.max_duration_seconds
         == 600
     )

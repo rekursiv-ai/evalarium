@@ -142,6 +142,9 @@ def test_local_machine_paths_fill_runtime_and_graph(tmp_path: Path) -> None:
     assert context.runtime.knowop.host == "gpu"
     assert context.runtime.knowop.profile == "p"
     assert context.runtime.repositories["knowop"] == (tmp_path / "knowop").resolve()
+    assert context.runtime.repositories["sagent"] == (tmp_path / "sagent").resolve()
+    assert context.runtime.repositories["priml"] == (tmp_path / "priml").resolve()
+    assert context.runtime.repositories["wesearch"] == (tmp_path / "wesearch").resolve()
     target = context.runtime.trackinizer.graph
     assert target is not None
     assert target.repository == trackinizer_repo.resolve()
@@ -151,6 +154,7 @@ def test_local_machine_paths_fill_runtime_and_graph(tmp_path: Path) -> None:
     assert target.trax_command == (str((tmp_path / "trax-bin").resolve()),)
     assert target.service_key_dir == (tmp_path / "keys").resolve()
     assert context.runtime.trackinizer.deployment.url == "http://127.0.0.1:9"
+    assert context.runtime.repositories["trackinizer"] == trackinizer_repo.resolve()
 
 
 def test_trackinizer_executable_sets_trax_command_when_no_trax_executable(
@@ -183,6 +187,98 @@ def test_trackinizer_executable_sets_trax_command_when_no_trax_executable(
     expected = (str((tmp_path / "trackinizer-bin").resolve()),)
     assert target.command == expected
     assert target.trax_command == expected
+
+
+def test_a_filled_host_is_kept_over_the_local_host(tmp_path: Path) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(json.dumps({"knowop": {"host": "gpu"}}), encoding="utf-8")
+    config = _campaign_evaluation()
+    made = Evaluation(config)
+    context = made.component_contexts["campaign", "c"]
+    context.runtime.knowop.host = "preset"
+
+    apply_local_runtime(made, load_local_runtime(local))
+
+    assert context.runtime.knowop.host == "preset"
+
+
+def test_a_filled_host_is_kept_when_local_has_no_host(tmp_path: Path) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(json.dumps({"values": {"extra": "x"}}), encoding="utf-8")
+    config = _campaign_evaluation()
+    made = Evaluation(config)
+    context = made.component_contexts["campaign", "c"]
+    context.runtime.knowop.host = "preset"
+
+    apply_local_runtime(made, load_local_runtime(local))
+
+    assert context.runtime.knowop.host == "preset"
+
+
+def test_a_filled_profile_is_kept_over_the_local_profile(tmp_path: Path) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(
+        json.dumps({"knowop": {"profile": "local-profile"}}),
+        encoding="utf-8",
+    )
+    config = _campaign_evaluation()
+    made = Evaluation(config)
+    context = made.component_contexts["campaign", "c"]
+    context.runtime.knowop.profile = "preset"
+
+    apply_local_runtime(made, load_local_runtime(local))
+
+    assert context.runtime.knowop.profile == "preset"
+
+
+def test_a_filled_profile_is_kept_when_local_has_no_profile(tmp_path: Path) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(json.dumps({"values": {"extra": "x"}}), encoding="utf-8")
+    config = _campaign_evaluation()
+    made = Evaluation(config)
+    context = made.component_contexts["campaign", "c"]
+    context.runtime.knowop.profile = "preset"
+
+    apply_local_runtime(made, load_local_runtime(local))
+
+    assert context.runtime.knowop.profile == "preset"
+
+
+def test_a_filled_url_is_kept_over_the_local_url(tmp_path: Path) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(
+        json.dumps({"trackinizer": {"baseline": {"url": "http://127.0.0.1:9"}}}),
+        encoding="utf-8",
+    )
+    config = _campaign_evaluation()
+    runtime = EvaluationRuntime.Config()
+    graph = TrackinizerGraph.Config()
+    graph.name = "baseline"
+    runtime.trackinizer.graph = graph
+    config.campaign_settings["c"].runtime = runtime
+    made = Evaluation(config)
+    target = made.component_contexts["campaign", "c"].runtime.trackinizer.graph
+    assert target is not None
+    target.url = "http://preset"
+
+    apply_local_runtime(made, load_local_runtime(local))
+
+    assert target.url == "http://preset"
+
+
+def test_local_runtime_fills_every_component(tmp_path: Path) -> None:
+    local = tmp_path / "runtime.local.json"
+    local.write_text(json.dumps({"knowop": {"host": "gpu"}}), encoding="utf-8")
+    config = Evaluation.Config()
+    config.name = "eval"
+    config.campaigns["first"] = Campaign.Config(name="first")
+    config.campaigns["second"] = Campaign.Config(name="second")
+    made = Evaluation(config)
+
+    apply_local_runtime(made, load_local_runtime(local))
+
+    assert made.component_contexts["campaign", "first"].runtime.knowop.host == "gpu"
+    assert made.component_contexts["campaign", "second"].runtime.knowop.host == "gpu"
 
 
 def test_missing_trackinizer_target_is_a_noop(tmp_path: Path) -> None:

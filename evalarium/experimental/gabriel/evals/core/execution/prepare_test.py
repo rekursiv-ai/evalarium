@@ -140,7 +140,8 @@ def test_prepare_run_records_prompt_skills_inputs_and_session_paths(
     config.campaign_settings["campaign"].inputs = (extra, tmp_path / "absent.json")
     config.campaign_settings["campaign"].session_paths["DATA"] = "data"
     evaluation = Evaluation(config, output_dir=tmp_path / "out").component_contexts[
-        "campaign", "campaign"
+        "campaign",
+        "campaign",
     ]
     evaluation.runtime.repositories["sagent"] = tmp_path / "sagent"
     (tmp_path / "sagent" / ".venv" / "lib" / "python3.14" / "site-packages").mkdir(
@@ -177,7 +178,8 @@ def test_prepare_run_falls_back_when_launcher_env_is_incomplete(tmp_path: Path) 
     config.campaigns["campaign"] = Campaign.Config(name="campaign")
     config.campaign_settings["campaign"] = ComponentSettings()
     evaluation = Evaluation(config, output_dir=tmp_path).component_contexts[
-        "campaign", "campaign"
+        "campaign",
+        "campaign",
     ]
     evaluation.runtime.launcher_environment_required = ("MISSING_REQUIRED",)
     prepared = prepare_run(evaluation, run_id="r")

@@ -68,17 +68,21 @@ class Evaluation:
             raise ValueError("eval name must not be empty")
         # pragma: no mutate end
         if not isinstance(config.benchmarks, dict):  # pyright: ignore[reportUnnecessaryIsInstance] -- Runtime validation for Python factories.
-            raise TypeError("benchmarks must be a named mapping")
+            raise TypeError(
+                "benchmarks must be a named mapping",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
         for kind, unknown in (
             ("campaign", config.campaign_settings.keys() - config.campaigns.keys()),
             ("benchmark", config.benchmark_settings.keys() - config.benchmarks.keys()),
         ):
             if unknown:
                 raise ValueError(
-                    f"unknown {kind} settings keys: {', '.join(sorted(unknown))}"
+                    f"unknown {kind} settings keys: {', '.join(sorted(unknown))}",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
                 )
         if not config.campaigns and not config.benchmarks:
-            raise ValueError("eval must compose at least one campaign or benchmark")
+            raise ValueError(
+                "eval must compose at least one campaign or benchmark",  # pragma: no mutate[diagnostic-text] -- Error wording is for people.
+            )
 
         self.base_config_sha256 = base_config_sha256 or _config_digest(config)
         self.config = config

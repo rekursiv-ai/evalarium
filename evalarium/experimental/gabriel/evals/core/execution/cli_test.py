@@ -9,11 +9,13 @@ from treekle import PlainTree, json_loads
 
 import pytest
 
+from evalarium.experimental.gabriel.benchmarks.core.benchmark import Benchmark
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.evidence.receipts import RunReceipt
 from evalarium.experimental.gabriel.evals.core.execution import cli
 from evalarium.experimental.gabriel.evals.core.execution.cli import (
+    derive_evaluation_name,
     main,
     run_factory,
     stamp_run_identity,
@@ -99,6 +101,14 @@ def hosted_evaluation() -> Evaluation.Config:
 def not_an_evaluation() -> KnowOpSession.Config:
     """Return a config of the wrong kind."""
     return KnowOpSession.Config()
+
+
+def benchmark_evaluation() -> Evaluation.Config:
+    """Return a benchmark-only evaluation."""
+    config = Evaluation.Config()
+    config.name = "bench"
+    config.benchmarks = {"b": Benchmark.Config()}
+    return config
 
 
 def native_evaluation() -> Evaluation.Config:
@@ -355,6 +365,96 @@ def test_a_factory_must_build_an_evaluation() -> None:
         match=r"returned KnowOpSession\.Config, expected Evaluation\.Config",
     ):
         run_factory(f"{_HERE}.not_an_evaluation")
+
+
+def test_component_runtime_overrides_bind_to_the_named_run() -> None:
+    campaign = run_factory(
+        f"{_HERE}.evaluation",
+        overrides=(
+            "doc=Changed.",
+            "campaign_settings.c.runtime.budget.max_duration_seconds=45",
+        ),
+        run_id="campaign-override",
+    )
+    assert campaign.status == "complete"
+
+    config, _, _ = cli._configure(
+        f"{_HERE}.evaluation",
+        overrides=(
+            "doc=Changed.",
+            "campaign_settings.c.runtime.budget.max_duration_seconds=45",
+        ),
+        local_runtime=None,
+        output_dir=None,
+    )
+    assert config.doc == "Changed."
+    assert config.campaign_settings["c"].runtime.budget.max_duration_seconds == 45
+
+    bench, _, _ = cli._configure(
+        f"{_HERE}.benchmark_evaluation",
+        overrides=("benchmark_settings.b.runtime.budget.max_duration_seconds=30",),
+        local_runtime=None,
+        output_dir=None,
+    )
+    assert bench.benchmark_settings["b"].runtime.budget.max_duration_seconds == 30
+
+
+def test_stamp_fills_a_blank_evaluation_name() -> None:
+    config = evaluation()
+    config.name = ""
+    stamp_run_identity(config, f"{_HERE}.evaluation")
+    assert config.name == "cli_test.evaluation"
+
+
+def test_factory_paths_become_evaluation_names() -> None:
+    assert (
+        derive_evaluation_name(
+            "evalarium.experimental.gabriel.evals.catalog."
+            "wesearch_example.experiments.baseline",
+        )
+        == "wesearch_example.baseline"
+    )
+    assert derive_evaluation_name(f"{_HERE}.evaluation") == "cli_test.evaluation"
+
+
+def test_component_runtime_overrides_reject_bad_paths() -> None:
+    with pytest.raises(ValueError, match="component runtime override"):
+        cli._configure(
+            f"{_HERE}.evaluation",
+            overrides=("campaign_settings.c.runtime.budget.max_duration_seconds",),
+            local_runtime=None,
+            output_dir=None,
+        )
+    with pytest.raises(ValueError, match="component runtime override"):
+        cli._configure(
+            f"{_HERE}.evaluation",
+            overrides=("campaign_settings..runtime.budget.max_duration_seconds=1",),
+            local_runtime=None,
+            output_dir=None,
+        )
+    with pytest.raises(ValueError, match="component runtime override"):
+        cli._configure(
+            f"{_HERE}.evaluation",
+            overrides=("campaign_settings.c.budget.max_duration_seconds=1",),
+            local_runtime=None,
+            output_dir=None,
+        )
+    with pytest.raises(ValueError, match="component runtime override"):
+        cli._configure(
+            f"{_HERE}.evaluation",
+            overrides=("campaign_settings.c.runtime.=1",),
+            local_runtime=None,
+            output_dir=None,
+        )
+    with pytest.raises(ValueError, match="Unknown component"):
+        cli._configure(
+            f"{_HERE}.evaluation",
+            overrides=(
+                "campaign_settings.missing.runtime.budget.max_duration_seconds=1",
+            ),
+            local_runtime=None,
+            output_dir=None,
+        )
 
 
 def test_a_local_scratch_dir_becomes_the_output_dir(tmp_path: Path) -> None:

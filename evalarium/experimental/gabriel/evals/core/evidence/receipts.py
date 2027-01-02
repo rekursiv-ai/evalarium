@@ -58,7 +58,15 @@ class RunReceipt:
         return {"schema": "rekursiv.run_receipt.v1", **payload}
 
     def component(self, name: str) -> RunReceipt:
-        """Read one named component's receipt from an evaluation receipt."""
+        """Read one named component's receipt from an evaluation receipt.
+
+        Args:
+          name: Component key stored on the parent receipt.
+
+        Returns:
+          receipt: The child receipt for that component.
+
+        """
         components = self.artifacts.get("component_receipts")
         payload = components.get(name) if isinstance(components, dict) else None
         if payload is None:

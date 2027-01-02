@@ -15,6 +15,7 @@ from evalarium.experimental.gabriel.benchmarks.core.benchmark import (
 from evalarium.experimental.gabriel.campaigns.core.campaign import Campaign
 from evalarium.experimental.gabriel.evals.core.evaluation import Evaluation
 from evalarium.experimental.gabriel.evals.core.execution.contracts import (
+    BenchmarkSettings,
     ComponentSettings,
 )
 from evalarium.experimental.gabriel.evals.core.execution.executors.knowop import (
@@ -68,6 +69,13 @@ def test_evaluation_config_rejects_unknown_fields() -> None:
         evaluation.__setattr__("primary_metrc", "typo")
 
 
+def test_evaluation_rejects_an_empty_name() -> None:
+    config = Evaluation.Config()
+    config.campaigns["campaign"] = Campaign.Config(name="campaign")
+    with pytest.raises(ValueError, match="eval name must not be empty"):
+        Evaluation(config)
+
+
 def test_evaluation_rejects_unnamed_benchmark_tuples() -> None:
     config = Evaluation.Config(name="old")
     object.__setattr__(config, "benchmarks", (Benchmark.Config(),))
@@ -84,7 +92,8 @@ def test_treekle_roundtrip_preserves_evaluation_config(tmp_path: Path) -> None:
     )
 
     assert isinstance(
-        rebuilt.campaign_settings["campaign"].runtime, EvaluationRuntime.Config
+        rebuilt.campaign_settings["campaign"].runtime,
+        EvaluationRuntime.Config,
     )
     target = rebuilt.campaign_settings["campaign"].runtime.trackinizer.graph
     assert isinstance(target, TrackinizerGraph.Config)
@@ -127,11 +136,12 @@ def test_evaluation_make_builds_campaign_and_benchmark_runs() -> None:
     campaign.name = "campaign-eval"
     campaign.campaigns["campaign"] = Campaign.Config(name="campaign")
     campaign.campaign_settings["campaign"] = ComponentSettings(
-        session_skills=("priml",)
+        session_skills=("priml",),
     )
     made = campaign.make()
     assert isinstance(
-        made.component_contexts["campaign", "campaign"].executor, KnowOpExecutor
+        made.component_contexts["campaign", "campaign"].executor,
+        KnowOpExecutor,
     )
     assert made.launches_sagent
     unfinished = Evaluation.Config()
@@ -139,7 +149,8 @@ def test_evaluation_make_builds_campaign_and_benchmark_runs() -> None:
     unfinished.campaigns["campaign"] = Campaign.Config(name="campaign")
     direct = Evaluation(unfinished)
     assert isinstance(
-        direct.component_contexts["campaign", "campaign"].executor, KnowOpExecutor
+        direct.component_contexts["campaign", "campaign"].executor,
+        KnowOpExecutor,
     )
     assert made.component_contexts["campaign", "campaign"].skills == ("priml",)
     assert made.base_config_sha256
@@ -160,6 +171,69 @@ def test_evaluation_make_builds_campaign_and_benchmark_runs() -> None:
     empty.name = "empty"
     with pytest.raises(ValueError, match="at least one campaign or benchmark"):
         empty.make()
+
+
+def test_evaluation_rejects_unknown_component_settings() -> None:
+    campaign = Evaluation.Config()
+    campaign.name = "campaign-eval"
+    campaign.campaigns["campaign"] = Campaign.Config(name="campaign")
+    campaign.campaign_settings["missing"] = ComponentSettings()
+    with pytest.raises(ValueError, match="unknown campaign settings keys"):
+        campaign.make()
+
+    benchmark = Evaluation.Config()
+    benchmark.name = "bench-eval"
+    benchmark.benchmarks = {"bench": Benchmark.Config()}
+    benchmark.benchmark_settings["missing"] = BenchmarkSettings()
+    with pytest.raises(ValueError, match="unknown benchmark settings keys"):
+        benchmark.make()
+
+
+def test_evaluation_keeps_identity_and_output_dir(tmp_path: Path) -> None:
+    config = Evaluation.Config()
+    config.name = "identity"
+    config.doc = "Keep this contract."
+    config.campaigns["campaign"] = Campaign.Config(name="campaign")
+    made = Evaluation(config, output_dir=tmp_path)
+
+    assert made.config is config
+    assert made.name == "identity"
+    assert made.doc == "Keep this contract."
+    assert made.output_dir == tmp_path
+    context = made.component_contexts["campaign", "campaign"]
+    assert context.name == "identity.campaign"
+    assert context.output_dir == tmp_path
+    assert context.campaigns["campaign"].name == "campaign"
+
+
+def test_shared_component_names_are_prefixed() -> None:
+    config = Evaluation.Config()
+    config.name = "shared"
+    config.campaigns["same"] = Campaign.Config(name="same")
+    config.benchmarks = {"same": Benchmark.Config()}
+    made = config.make()
+
+    assert made.component_contexts["campaign", "same"].name == "shared.campaign:same"
+    assert made.component_contexts["benchmark", "same"].name == "shared.benchmark:same"
+    assert made.component_contexts["benchmark", "same"].benchmarks[0].name == (
+        Benchmark.Config().make().name
+    )
+
+
+def test_component_settings_bind_to_the_named_run() -> None:
+    config = Evaluation.Config()
+    config.name = "bound"
+    config.benchmarks = {"bench": Benchmark.Config()}
+    settings = config.benchmark_settings["bench"] = BenchmarkSettings()
+    settings.runtime.budget.max_duration_seconds = 90
+    settings.session_skills = ("knowop-run",)
+    made = config.make()
+    context = made.component_contexts["benchmark", "bench"]
+
+    assert context.budget.max_duration_seconds == 90
+    assert context.skills == ("knowop-run",)
+    assert context.name == "bound.bench"
+    assert context.benchmarks[0].name == made.benchmarks["bench"].name
 
 
 if __name__ == "__main__":

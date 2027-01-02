@@ -205,7 +205,7 @@ def _aggregate_bound_receipts(
     native_ids: dict[str, str] = {}
     for name, receipt in receipts.items():
         metrics.update(
-            {f"{name}.{key}": value for key, value in receipt.metrics.items()}
+            {f"{name}.{key}": value for key, value in receipt.metrics.items()},
         )
         native_ids.update(
             {f"{name}.{key}": value for key, value in receipt.native_ids.items()},
@@ -226,7 +226,7 @@ def _aggregate_bound_receipts(
             (
                 receipt.failure_reason
                 for receipt in receipts.values()
-                if receipt.failure_reason
+                if receipt.failure_reason is not None
             ),
             None,
         ),
